@@ -54,6 +54,10 @@ A prebuilt package is published on the GitHub releases page when available. Ther
 
 Without the ONNX package, use **Export Template** and paint a depth map, or generate one in the browser with the OWL3D Depth Map Generator (https://owl3d.com/tools/depth-map-generator), which runs the same Depth Anything V2 Small model (Apache-2.0) locally in the browser; assign the result with **Select Depth**.
 
+### Image appearance
+
+The engine has a lot of features, and that's in part because it's kinda hard to make images work as they are. For starters, the brightness of the original image gets dimmed as a byproduct of the ASCII structure: each character not only gives its colour, but also a whole lot of black around the character. If you want to experiment with fuller cells, I recommend checking the glyph shape settings in the Engine tab, but overall I'd recommend experimenting with the effects. Don't expect the image you upload to work out of the box — you need to tinker for a bit to get a good result, as each image is its own world.
+ 
 ## Audio
 The Audio Visualizer captures audio from the monitor of the default output sink (`@DEFAULT_MONITOR@`) through `parec` from `pipewire-pulse`. It never captures the microphone unless the stack's `audio_device` names a microphone source. Capture runs only while an audio-sensitive parameter or depth inflation is active. See [docs/audio.md](docs/audio.md) for parameters and behavior.
 
