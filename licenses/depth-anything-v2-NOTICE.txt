@@ -1,0 +1,12 @@
+Depth Anything V2 Small
+
+Model: Depth Anything V2 Small (ONNX quantized weights)
+Upstream: https://huggingface.co/depth-anything/Depth-Anything-V2-Small
+ONNX conversion: https://huggingface.co/onnx-community/depth-anything-v2-small
+Authors: Lihe Yang, Bingyi Kang, Zilong Huang, Zhen Zhao, Xiaogang Xu, Jiashi Feng,
+Hengshuang Zhao (Depth Anything V2, https://github.com/DepthAnything/Depth-Anything-V2)
+
+License: Apache License 2.0 (full text in depth-anything-v2-Apache-2.0.txt)
+
+Asciiscape downloads the quantized ONNX model from the onnx-community repository
+at runtime and does not redistribute the model weights in this repository.

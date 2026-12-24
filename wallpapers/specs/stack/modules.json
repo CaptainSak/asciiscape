@@ -1,0 +1,727 @@
+{
+  "version": 1,
+  "fixed": [
+    {
+      "group": "cursor",
+      "id": "cursor_enabled",
+      "label": "Enable Cursor Warp",
+      "type": "bool",
+      "default": true,
+      "min": 0.0,
+      "max": 1.0,
+      "step": 1.0
+    },
+    {
+      "group": "cursor",
+      "id": "warp_strength",
+      "label": "Warp Strength",
+      "type": "float",
+      "default": 1.5,
+      "min": 0.0,
+      "max": 5.0,
+      "step": 0.1
+    },
+    {
+      "group": "cursor",
+      "id": "warp_radius",
+      "label": "Warp Radius",
+      "type": "float",
+      "default": 0.06,
+      "min": 0.01,
+      "max": 0.5,
+      "step": 0.01
+    },
+    {
+      "group": "cursor",
+      "id": "warp_plateau",
+      "label": "Warp Plateau",
+      "type": "float",
+      "default": 0.6,
+      "min": 0.1,
+      "max": 0.9,
+      "step": 0.01
+    },
+    {
+      "group": "cursor",
+      "id": "warp_shape",
+      "label": "Warp Shape",
+      "type": "float",
+      "default": 0.6,
+      "min": -1.0,
+      "max": 1.0,
+      "step": 0.01
+    },
+    {
+      "group": "ripple",
+      "id": "ripple_enabled",
+      "label": "Click Ripples",
+      "type": "bool",
+      "default": true,
+      "min": 0.0,
+      "max": 1.0,
+      "step": 1.0
+    },
+    {
+      "group": "ripple",
+      "id": "ripple_speed",
+      "label": "Ripple Speed",
+      "type": "float",
+      "default": 0.1,
+      "min": 0.1,
+      "max": 3.0,
+      "step": 0.1
+    },
+    {
+      "group": "ripple",
+      "id": "ripple_freq",
+      "label": "Ripple Frequency",
+      "type": "float",
+      "default": 9.0,
+      "min": 1.0,
+      "max": 100.0,
+      "step": 1.0
+    },
+    {
+      "group": "ripple",
+      "id": "ripple_width",
+      "label": "Ripple Width",
+      "type": "float",
+      "default": 0.05,
+      "min": 0.01,
+      "max": 0.5,
+      "step": 0.01
+    }
+  ],
+  "modules": [
+    {
+      "id": "grade",
+      "label": "Grade",
+      "scopes": [
+        "layer",
+        "master"
+      ],
+      "kind": "transform",
+      "usesDirection": false,
+      "cost": "low",
+      "shader": "stack/grade.glsl",
+      "params": [
+        {
+          "id": "brightness",
+          "label": "Brightness",
+          "type": "float",
+          "default": 1.0,
+          "min": 0.1,
+          "max": 3.0,
+          "step": 0.05
+        },
+        {
+          "id": "vibrancy",
+          "label": "Vibrancy",
+          "type": "float",
+          "default": 1.2,
+          "min": 0.5,
+          "max": 2.5,
+          "step": 0.05
+        },
+        {
+          "id": "tint_enabled",
+          "label": "Enable Tinting",
+          "type": "bool",
+          "default": false,
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0
+        },
+        {
+          "id": "tint_strength",
+          "label": "Tint Strength",
+          "type": "float",
+          "default": 1.0,
+          "min": 0.0,
+          "max": 1.0,
+          "step": 0.01
+        },
+        {
+          "id": "tint_shadow",
+          "label": "Shadow Color",
+          "type": "colour",
+          "default": "#000000",
+          "min": null,
+          "max": null,
+          "step": null
+        },
+        {
+          "id": "tint_high",
+          "label": "Highlight Color",
+          "type": "colour",
+          "default": "#ffffff",
+          "min": null,
+          "max": null,
+          "step": null
+        }
+      ],
+      "category": "Color",
+      "description": "Brightness, vibrancy and tint grading."
+    },
+    {
+      "id": "rain",
+      "label": "ASCII Rain",
+      "scopes": [
+        "layer",
+        "master"
+      ],
+      "kind": "contribution",
+      "usesDirection": true,
+      "cost": "medium",
+      "shader": "stack/rain.glsl",
+      "params": [
+        {
+          "id": "speed",
+          "label": "Rain Speed",
+          "type": "float",
+          "default": 0.03,
+          "min": 0.01,
+          "max": 0.2,
+          "step": 0.01
+        },
+        {
+          "id": "amount",
+          "label": "Rain Amount",
+          "type": "float",
+          "default": 0.85,
+          "min": 0.0,
+          "max": 8.0,
+          "step": 0.05
+        },
+        {
+          "id": "blend",
+          "label": "Rain Blend",
+          "type": "float",
+          "default": 1.0,
+          "min": 0.0,
+          "max": 1.0,
+          "step": 0.01
+        },
+        {
+          "id": "color",
+          "label": "Rain Color",
+          "type": "colour",
+          "default": "#99c1f1",
+          "min": null,
+          "max": null,
+          "step": null
+        },
+        {
+          "id": "len",
+          "label": "Rain Length",
+          "type": "float",
+          "default": 0.16,
+          "min": 0.05,
+          "max": 1.0,
+          "step": 0.01
+        },
+        {
+          "id": "speed_var",
+          "label": "Rain Speed Var",
+          "type": "float",
+          "default": 2.2,
+          "min": 0.0,
+          "max": 5.0,
+          "step": 0.1
+        },
+        {
+          "id": "glow",
+          "label": "Rain Glow",
+          "type": "float",
+          "default": 0.35,
+          "min": 0.0,
+          "max": 3.0,
+          "step": 0.05
+        },
+        {
+          "id": "width",
+          "label": "Rain Width (Cell %)",
+          "type": "float",
+          "default": 0.7,
+          "min": 0.05,
+          "max": 1.0,
+          "step": 0.05
+        },
+        {
+          "id": "gap",
+          "label": "Rain Gap (Cells)",
+          "type": "float",
+          "default": 1.4,
+          "min": 0.1,
+          "max": 10.0,
+          "step": 0.1
+        },
+        {
+          "id": "rain_only",
+          "label": "Rain Only Mode",
+          "type": "bool",
+          "default": false,
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0
+        },
+        {
+          "id": "highlight_enabled",
+          "label": "Highlight Rain",
+          "type": "bool",
+          "default": false,
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0
+        },
+        {
+          "id": "highlight_thresh",
+          "label": "Highlight Threshold",
+          "type": "float",
+          "default": 0.66,
+          "min": 0.0,
+          "max": 1.0,
+          "step": 0.01
+        },
+        {
+          "id": "highlight_boost",
+          "label": "Highlight Boost",
+          "type": "float",
+          "default": 1.4,
+          "min": 1.0,
+          "max": 5.0,
+          "step": 0.1
+        }
+      ],
+      "category": "Atmosphere",
+      "description": "Slanted ASCII rain streaks with glow and highlights."
+    },
+    {
+      "id": "plasma",
+      "label": "Plasma",
+      "scopes": [
+        "layer",
+        "master"
+      ],
+      "kind": "transform",
+      "usesDirection": true,
+      "cost": "medium",
+      "shader": "stack/plasma.glsl",
+      "params": [
+        {
+          "id": "speed",
+          "label": "Plasma Speed",
+          "type": "float",
+          "default": 0.95,
+          "min": 0.1,
+          "max": 3.0,
+          "step": 0.05
+        },
+        {
+          "id": "scale",
+          "label": "Plasma Scale",
+          "type": "float",
+          "default": 2.0,
+          "min": 1.0,
+          "max": 20.0,
+          "step": 1.0
+        },
+        {
+          "id": "blend",
+          "label": "Plasma Blend",
+          "type": "float",
+          "default": 0.05,
+          "min": 0.0,
+          "max": 1.0,
+          "step": 0.01
+        }
+      ],
+      "category": "Atmosphere",
+      "description": "Animated plasma colour field."
+    },
+    {
+      "id": "bloom",
+      "label": "Bloom",
+      "scopes": [
+        "layer",
+        "master"
+      ],
+      "kind": "transform",
+      "usesDirection": true,
+      "cost": "high",
+      "shader": "stack/bloom.glsl",
+      "params": [
+        {
+          "id": "mode",
+          "label": "Bloom Mode",
+          "type": "enum",
+          "default": 2,
+          "min": 0,
+          "max": 3,
+          "step": 1,
+          "options": [
+            {
+              "value": 0,
+              "label": "Normal"
+            },
+            {
+              "value": 1,
+              "label": "Horizontal"
+            },
+            {
+              "value": 2,
+              "label": "Vertical"
+            },
+            {
+              "value": 3,
+              "label": "Radial"
+            }
+          ]
+        },
+        {
+          "id": "strength",
+          "label": "Bloom Strength",
+          "type": "float",
+          "default": 1.0,
+          "min": 0.0,
+          "max": 2.0,
+          "step": 0.05
+        },
+        {
+          "id": "threshold",
+          "label": "Bloom Threshold",
+          "type": "float",
+          "default": 0.65,
+          "min": 0.0,
+          "max": 1.0,
+          "step": 0.01
+        },
+        {
+          "id": "noise_amount",
+          "label": "Noise Amount",
+          "type": "float",
+          "default": 0.29,
+          "min": 0.0,
+          "max": 1.0,
+          "step": 0.01
+        },
+        {
+          "id": "noise_speed",
+          "label": "Noise Speed",
+          "type": "float",
+          "default": 3.0,
+          "min": 0.0,
+          "max": 10.0,
+          "step": 0.1
+        },
+        {
+          "id": "reach",
+          "label": "Reach",
+          "type": "float",
+          "default": 0.028,
+          "min": 0.0,
+          "max": 0.1,
+          "step": 0.001
+        },
+        {
+          "id": "spokes",
+          "label": "Star Spokes",
+          "type": "int",
+          "default": 8,
+          "min": 4,
+          "max": 16,
+          "step": 1
+        }
+      ],
+      "category": "Optics",
+      "description": "Noise-modulated highlight glow with Normal, Horizontal, Vertical and Radial star modes."
+    },
+    {
+      "id": "visualizer",
+      "label": "Audio Visualizer",
+      "scopes": [
+        "layer",
+        "master"
+      ],
+      "kind": "transform",
+      "usesDirection": true,
+      "cost": "medium",
+      "shader": "stack/visualizer.glsl",
+      "params": [
+        {
+          "id": "gain",
+          "label": "Audio Sensitivity",
+          "type": "float",
+          "default": 2.0,
+          "min": 0.0,
+          "max": 2.0,
+          "step": 0.01,
+          "audio": true,
+          "group": "Sound"
+        },
+        {
+          "id": "layout",
+          "label": "Spectrum Layout",
+          "type": "enum",
+          "default": 0,
+          "min": 0,
+          "max": 3,
+          "options": [
+            {
+              "value": 0,
+              "label": "Mirrored \u00b7 Bass Edges"
+            },
+            {
+              "value": 1,
+              "label": "Mirrored \u00b7 Treble Edges"
+            },
+            {
+              "value": 2,
+              "label": "Linear \u00b7 Bass Left"
+            },
+            {
+              "value": 3,
+              "label": "Linear \u00b7 Bass Right"
+            }
+          ],
+          "group": "Sound"
+        },
+        {
+          "id": "bass_color",
+          "label": "Bass Colour",
+          "type": "colour",
+          "default": "#a51d2d",
+          "min": null,
+          "max": null,
+          "step": null,
+          "group": "Colour"
+        },
+        {
+          "id": "mid_color",
+          "label": "Mid Colour",
+          "type": "colour",
+          "default": "#f9f06b",
+          "min": null,
+          "max": null,
+          "step": null,
+          "group": "Colour"
+        },
+        {
+          "id": "treble_color",
+          "label": "Treble Colour",
+          "type": "colour",
+          "default": "#1a5fb4",
+          "min": null,
+          "max": null,
+          "step": null,
+          "group": "Colour"
+        },
+        {
+          "id": "hue_shift",
+          "label": "Spectral Palette",
+          "type": "float",
+          "default": 2.0,
+          "min": 0.0,
+          "max": 2.0,
+          "step": 0.01,
+          "group": "Colour"
+        },
+        {
+          "id": "rgb_spread",
+          "label": "RGB Spread",
+          "type": "float",
+          "default": 0.08,
+          "min": 0.0,
+          "max": 1.0,
+          "step": 0.01,
+          "group": "Reactions"
+        },
+        {
+          "id": "clean_fade",
+          "label": "Clean Fade",
+          "type": "float",
+          "default": 1.0,
+          "min": 0.0,
+          "max": 1.0,
+          "step": 0.01,
+          "group": "Reactions"
+        },
+        {
+          "id": "dynamic_saturation",
+          "label": "Dynamic Saturation",
+          "type": "float",
+          "default": 1.0,
+          "min": 0.0,
+          "max": 1.0,
+          "step": 0.01,
+          "group": "Reactions"
+        },
+        {
+          "id": "base_brightness",
+          "label": "Base Brightness",
+          "type": "float",
+          "default": 1.0,
+          "min": 0.5,
+          "max": 1.5,
+          "step": 0.01,
+          "group": "Brightness"
+        },
+        {
+          "id": "depth",
+          "label": "Dynamic Brightness",
+          "type": "float",
+          "default": 1.0,
+          "min": 0.0,
+          "max": 1.0,
+          "step": 0.01,
+          "group": "Brightness"
+        },
+        {
+          "id": "streak",
+          "label": "Wave Streak",
+          "type": "float",
+          "default": 1.13,
+          "min": 0.0,
+          "max": 1.13,
+          "step": 0.01,
+          "group": "Waves"
+        },
+        {
+          "id": "spectrum",
+          "label": "Spectrum Mapping",
+          "type": "float",
+          "default": 2.0,
+          "min": 0.0,
+          "max": 2.0,
+          "step": 0.01,
+          "group": "Waves"
+        },
+        {
+          "id": "trail",
+          "label": "Trail",
+          "type": "float",
+          "default": 2.0,
+          "min": 0.0,
+          "max": 2.0,
+          "step": 0.01,
+          "group": "Waves"
+        },
+        {
+          "id": "chroma",
+          "label": "Chromatic Aberration",
+          "type": "float",
+          "default": 4.0,
+          "min": 0.0,
+          "max": 4.0,
+          "step": 0.01,
+          "group": "Waves"
+        },
+        {
+          "id": "threshold",
+          "label": "Threshold",
+          "type": "float",
+          "default": 0.7,
+          "min": 0.0,
+          "max": 1.0,
+          "step": 0.01,
+          "group": "Waves"
+        }
+      ],
+      "category": "Audio",
+      "description": "Audio-driven effects: whole-frame bounded chromatic aberration, node-relative spectrum layout bars, luma-preserving whole-node spectral palette from bass/mid/treble colour stops (continuous RGB expansion, calibrated occupancy and dynamics richness), dynamic brightness from musical dynamics with base screen brightness, and additive real-time highlight waves with clean spectral trail."
+    },
+    {
+      "id": "glitch",
+      "label": "Glitch",
+      "scopes": [
+        "layer",
+        "master"
+      ],
+      "kind": "transform",
+      "usesDirection": true,
+      "cost": "low",
+      "shader": "stack/glitch.glsl",
+      "params": [
+        {
+          "id": "frequency",
+          "label": "Glitch Frequency",
+          "type": "float",
+          "default": 1.0,
+          "min": 1.0,
+          "max": 20.0,
+          "step": 0.1
+        },
+        {
+          "id": "intensity",
+          "label": "Glitch Intensity",
+          "type": "float",
+          "default": 0.02,
+          "min": 0.0,
+          "max": 0.2,
+          "step": 0.01
+        }
+      ],
+      "category": "Distortion",
+      "description": "Row-band RGB glitch and luma pulses."
+    },
+    {
+      "id": "crt",
+      "label": "CRT Scanlines",
+      "scopes": [
+        "layer",
+        "master"
+      ],
+      "kind": "transform",
+      "usesDirection": true,
+      "cost": "low",
+      "shader": "stack/crt.glsl",
+      "params": [
+        {
+          "id": "density",
+          "label": "Scanline Density",
+          "type": "float",
+          "default": 140.0,
+          "min": 50.0,
+          "max": 500.0,
+          "step": 10.0
+        }
+      ],
+      "category": "Retro",
+      "description": "CRT scanline darkening."
+    },
+    {
+      "id": "vhs",
+      "label": "VHS",
+      "scopes": [
+        "layer",
+        "master"
+      ],
+      "kind": "transform",
+      "usesDirection": true,
+      "cost": "low",
+      "shader": "stack/vhs.glsl",
+      "params": [
+        {
+          "id": "tracking_speed",
+          "label": "Tracking Speed",
+          "type": "float",
+          "default": 0.05,
+          "min": 0.0,
+          "max": 0.5,
+          "step": 0.01
+        },
+        {
+          "id": "noise_amt",
+          "label": "Film Grain",
+          "type": "float",
+          "default": 0.08,
+          "min": 0.0,
+          "max": 0.5,
+          "step": 0.01
+        }
+      ],
+      "category": "Retro",
+      "description": "VHS tracking band and film grain noise."
+    }
+  ]
+}

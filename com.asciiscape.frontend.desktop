@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Asciiscape
+GenericName=ASCII Wallpaper Engine
+Comment=Turn any image into animated ASCII art on your Wayland desktop
+Exec=asciiscape
+Icon=asciiscape
+Terminal=false
+Categories=Graphics;2DGraphics;
+Keywords=wallpaper;ascii;wayland;hyprland;depth;parallax;
+StartupNotify=true
+StartupWMClass=com.asciiscape.frontend
+

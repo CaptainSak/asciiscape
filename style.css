@@ -1,0 +1,371 @@
+/* Asciiscape — Stellar Data Terminal
+   Pure black ground, #111111 panels, cyan accents, hard 1px edges, no rounding. */
+
+@define-color theme_selected_bg_color #00E5FF;
+@define-color theme_selected_fg_color #000000;
+@define-color accent_bg_color #00E5FF;
+@define-color accent_color #00E5FF;
+@define-color accent_fg_color #000000;
+@define-color window_bg_color #000000;
+@define-color view_bg_color #000000;
+@define-color headerbar_bg_color #111111;
+@define-color border_color #333333;
+
+/* 1. Shape and type: nothing in this app is rounded. */
+* {
+  border-radius: 0px;
+  font-family: monospace;
+  font-size: 13px;
+  caret-color: #00E5FF;
+}
+
+window,
+.background {
+  background-color: #000000;
+  color: #FFFFFF;
+}
+
+label {
+  color: #FFFFFF;
+}
+
+label.dim-label,
+label:disabled,
+.dim-label {
+  color: #888888;
+}
+
+/* 2. Panels and controls: 1px #333 edges define every boundary. */
+headerbar,
+.titlebar {
+  background-color: #111111;
+  border-bottom: 1px solid #333333;
+  box-shadow: none;
+}
+
+frame > border {
+  border: 1px solid #333333;
+}
+
+separator {
+  background-color: #333333;
+  min-width: 1px;
+  min-height: 1px;
+}
+
+/* 3. Buttons */
+button {
+  background-color: #111111;
+  color: #FFFFFF;
+  border: 1px solid #333333;
+  border-radius: 0px;
+  padding: 4px 10px;
+  min-height: 18px;
+  box-shadow: none;
+  text-shadow: none;
+}
+
+button:hover {
+  background-color: #1A1A1A;
+  border-color: #00E5FF;
+  color: #FFFFFF;
+}
+
+button:active,
+button:checked {
+  background-color: #00E5FF;
+  border-color: #00E5FF;
+  color: #000000;
+}
+
+button:focus,
+button:focus-visible {
+  border-color: #00E5FF;
+  outline: none;
+}
+
+button:disabled {
+  background-color: #0A0A0A;
+  color: #555555;
+  border-color: #222222;
+}
+
+button.flat {
+  background-color: transparent;
+  border: 1px solid transparent;
+  color: #888888;
+}
+
+button.flat:hover {
+  background-color: #111111;
+  border-color: #00E5FF;
+  color: #00E5FF;
+}
+
+button.suggested-action {
+  background-color: #00E5FF;
+  border-color: #00E5FF;
+  color: #000000;
+}
+
+button.suggested-action:hover {
+  background-color: #33EBFF;
+  border-color: #33EBFF;
+  color: #000000;
+}
+
+button.destructive-action {
+  background-color: #111111;
+  border-color: #333333;
+  color: #FF4444;
+}
+
+button.destructive-action:hover {
+  background-color: #1A0A0A;
+  border-color: #FF4444;
+  color: #FF4444;
+}
+
+/* 4. Text fields and dropdowns */
+entry,
+spinbutton,
+dropdown > button {
+  background-color: #111111;
+  color: #FFFFFF;
+  border: 1px solid #333333;
+  border-radius: 0px;
+  padding: 3px 6px;
+  min-height: 18px;
+}
+
+entry:focus-within,
+entry:focus,
+spinbutton:focus-within,
+dropdown > button:focus {
+  border-color: #00E5FF;
+  outline: none;
+}
+
+entry > text > selection {
+  background-color: #00E5FF;
+  color: #000000;
+}
+
+dropdown popover,
+popover {
+  background-color: #000000;
+  border: 1px solid #333333;
+  border-radius: 0px;
+  box-shadow: none;
+}
+
+popover > contents {
+  background-color: #111111;
+  border: 1px solid #333333;
+  border-radius: 0px;
+  padding: 2px;
+}
+
+popover row,
+popover listview > row {
+  color: #FFFFFF;
+  padding: 4px 8px;
+  border-radius: 0px;
+}
+
+popover row:hover {
+  background-color: #1A1A1A;
+}
+
+popover row:selected {
+  background-color: #00E5FF;
+  color: #000000;
+}
+
+popover row:selected label {
+  color: #000000;
+}
+
+/* 5. Sliders: sharp dark trough, solid cyan block for the handle. */
+scale {
+  padding: 6px 0px;
+}
+
+scale > trough {
+  background-color: #111111;
+  border: 1px solid #333333;
+  border-radius: 0px;
+  min-height: 6px;
+}
+
+scale > trough > highlight {
+  background-color: #00E5FF;
+  border: none;
+  border-radius: 0px;
+}
+
+scale > trough > slider {
+  background-color: #00E5FF;
+  border: 1px solid #00E5FF;
+  border-radius: 0px;
+  min-width: 10px;
+  min-height: 16px;
+  margin: -6px 0px;
+  box-shadow: none;
+}
+
+scale:hover > trough > slider {
+  background-color: #33EBFF;
+  border-color: #33EBFF;
+}
+
+scale > value {
+  color: #888888;
+  font-size: 12px;
+}
+
+scale > marks > mark > label {
+  color: #888888;
+  font-size: 11px;
+}
+
+/* 6. Switches */
+switch {
+  background-color: #111111;
+  border: 1px solid #333333;
+  border-radius: 0px;
+  min-width: 40px;
+  min-height: 20px;
+}
+
+switch:checked {
+  background-color: #00E5FF;
+  border-color: #00E5FF;
+}
+
+switch > slider {
+  background-color: #888888;
+  border: none;
+  border-radius: 0px;
+  min-width: 16px;
+  min-height: 16px;
+  margin: 0px;
+}
+
+switch:checked > slider {
+  background-color: #000000;
+}
+
+/* 7. Lists (layer panel, preset list) */
+listbox,
+listview,
+list {
+  background-color: transparent;
+  color: #FFFFFF;
+  border-radius: 0px;
+}
+
+listbox > row,
+listview > row {
+  background-color: #111111;
+  border: 1px solid #333333;
+  border-radius: 0px;
+  color: #FFFFFF;
+}
+
+listbox > row:hover,
+listview > row:hover {
+  background-color: #1A1A1A;
+  border-color: #00E5FF;
+}
+
+listbox > row:selected,
+listview > row:selected {
+  background-color: #00E5FF;
+  border-color: #00E5FF;
+  color: #000000;
+}
+
+listbox > row:selected label,
+listview > row:selected label {
+  color: #000000;
+}
+
+/* 8. Collapsible panels */
+expander > title,
+expander title {
+  background-color: #111111;
+  border: 1px solid #333333;
+  border-radius: 0px;
+  padding: 5px 8px;
+}
+
+expander > title:hover {
+  border-color: #00E5FF;
+}
+
+expander arrow {
+  color: #888888;
+  min-width: 12px;
+  min-height: 12px;
+}
+
+/* 9. Scrollbars */
+scrollbar {
+  background-color: #000000;
+  border: none;
+}
+
+scrollbar > trough {
+  background-color: #0A0A0A;
+}
+
+scrollbar > slider {
+  background-color: #333333;
+  border: none;
+  border-radius: 0px;
+  min-width: 10px;
+  min-height: 10px;
+}
+
+scrollbar > slider:hover {
+  background-color: #00E5FF;
+}
+
+/* 10. Misc */
+tooltip {
+  background-color: #111111;
+  color: #FFFFFF;
+  border: 1px solid #333333;
+  border-radius: 0px;
+}
+
+tooltip label {
+  color: #FFFFFF;
+}
+
+check,
+radio {
+  background-color: #111111;
+  border: 1px solid #333333;
+  border-radius: 0px;
+  color: #000000;
+}
+
+check:checked,
+radio:checked {
+  background-color: #00E5FF;
+  border-color: #00E5FF;
+}
+
+progressbar > trough {
+  background-color: #111111;
+  border: 1px solid #333333;
+  border-radius: 0px;
+}
+
+progressbar > trough > progress {
+  background-color: #00E5FF;
+  border-radius: 0px;
+}
+
