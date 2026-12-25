@@ -27,8 +27,8 @@ Run `asciiscape-doctor` (or `python3 doctor.py` from a checkout). It prints one 
 
 ## Fullscreen and swap interval
 
-- Per-monitor fullscreen pause is automatic whenever `hyprctl` is available on Hyprland. The editor lists monitors with a fullscreen client and sends `pause` lines to the running engine (through the GUI's engine stdin or the preview socket). Pausing affects only those outputs; other monitors keep rendering. There is no toggle.
-- On other compositors pause is inactive and nothing is paused.
+- On Hyprland, the engine polls `hyprctl monitors`/`clients` about once per second itself (when `HYPRLAND_INSTANCE_SIGNATURE` is set and `hyprctl` is on PATH) and pauses the outputs hosting a fullscreen client through the normal pause path. Only those outputs pause; the other monitors keep rendering at their configured rates, and paused outputs resume on exit. This runs in the engine whether it was started from the editor or by the user service; the editor does not send fullscreen pause lines. The stdin/preview `pause` command remains available for manual control.
+- On other compositors, or when `hyprctl` is unavailable, fullscreen pause is inactive and nothing is paused.
 - The engine presents frames with swap interval 0. On NVIDIA's Wayland/EGL path, interval-1 swaps can wait for presentation feedback that a compositor withholds for a layer surface covered by a fullscreen window; that wait blocked the whole single-threaded loop and froze the other monitor. Interval 0 removes the wait, so an occluded output cannot stall the loop.
 - Outputs whose frame callbacks are withheld are detected as starved: they switch to low-rate probe frames (2 fps) while keeping one generation-tracked callback outstanding, and resume normal pacing on the next current callback or an immediate redraw. The free monitor stays at its configured active/idle rate.
 - Journal lines report rate-limited `paused`/`resumed`, `starved`, `recovered from starved` and `slow swap` transitions. Counters (`frames`, `starved`, `recovered`, `max_swap_ms`, `slow_swaps`, `paused`, `starved_outputs`) are available from `asciiscape-engine --info` or the stats socket.
@@ -40,6 +40,7 @@ Run `asciiscape-doctor` (or `python3 doctor.py` from a checkout). It prints one 
 - The generated user unit sets `MemoryHigh=400M` and `MemoryMax=400M` (matching values so the cgroup acts as a hard ceiling rather than thrashing on reclaim), `RuntimeMaxSec=86400` for a daily restart, `Restart=always`, `RestartSec=0`, and a start-limit burst so a crash loop does not spin.
 - On a laptop or desktop with integrated graphics, selecting the Mesa driver (for example via `MESA_LOADER_DRIVER_OVERRIDE`, or removing the NVIDIA EGL device from the session) avoids the leak if NVIDIA rendering is not required.
 - Measure memory with `systemctl --user status asciiscape.service` or `ps -o rss,cmd -p $(systemctl --user show -p MainPID --value asciiscape.service)`. The unit's daily restart resets the process footprint.
+- At high frame rates or many outputs the per-frame growth reaches the 400 MB `MemoryMax` sooner; the unit restarts the engine (`Restart=always`) and `RuntimeMaxSec=86400` still forces a daily restart.
 
 ## Audio problems
 
@@ -64,7 +65,7 @@ Run `asciiscape-doctor` (or `python3 doctor.py` from a checkout). It prints one 
 
 - Service logs: `journalctl --user -u asciiscape.service -b -n 100 --no-pager`. Error-level lines are summarised by the doctor.
 - Engine stderr includes one-time startup lines and rate-limited transition lines (`starved`, `recovered`, `pause`, `slow swap`) with suppressed counts.
-- When launched from the editor without Autostart, the engine's stderr is written to a temporary log file (`asciiscape-engine-*.log` in the temp directory) and the editor shows status in the footer.
+- When started from the editor with **Start**, the engine's stderr is written to a temporary log file (`asciiscape-engine-*.log` in the temp directory) and the editor shows status in the footer.
 
 ## Issue reports
 

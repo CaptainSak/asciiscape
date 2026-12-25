@@ -30,16 +30,16 @@ A Wayland-native ASCII wallpaper engine. It renders images as live ASCII art beh
 - Audio-reactive visualizer with spectrum bars, chromatic aberration, palette grade and waves.
 
 ## Requirements
-Wayland compositor with `wlr-layer-shell` (verified on Hyprland; expected on Sway, niri, River, Wayfire and labwc; not GNOME/Mutter). Engine: EGL + OpenGL ES 2, wayland-client, pango/cairo. GUI: GTK 4.10 or newer, Python 3 with PyGObject, Pycairo, numpy and Pillow. Optional: `python-onnxruntime-cpu` (CPU build; the `-cuda`, `-rocm` and `-opt-*` variants also provide the module) for AI depth maps, `pipewire-pulse` for audio capture, `wl-clipboard` for Copy Diagnostics.
+Wayland compositor with `wlr-layer-shell` (verified on Hyprland; expected on Sway, niri, River, Wayfire and labwc; not GNOME/Mutter). On Hyprland, a monitor hosting a fullscreen window pauses automatically while the others keep rendering; the engine handles this. Engine: EGL + OpenGL ES 2, wayland-client, pango/cairo. GUI: GTK 4.10 or newer, Python 3 with PyGObject, Pycairo, numpy and Pillow. Optional: `python-onnxruntime-cpu` (CPU build; the `-cuda`, `-rocm` and `-opt-*` variants also provide the module) for AI depth maps, `pipewire-pulse` for audio capture, `wl-clipboard` for Copy Diagnostics.
 
 ## Install
 
 ### Arch package
 
-Download `asciiscape-0.8.0-1-x86_64.pkg.tar.zst` from the [latest release](https://github.com/CaptainSak/asciiscape/releases/latest), then install it:
+Download `asciiscape-0.8.1-1-x86_64.pkg.tar.zst` from the [latest release](https://github.com/CaptainSak/asciiscape/releases/latest), then install it:
 
 ```sh
-sudo pacman -U ./asciiscape-0.8.0-1-x86_64.pkg.tar.zst
+sudo pacman -U ./asciiscape-0.8.1-1-x86_64.pkg.tar.zst
 ```
 
 ### From source
@@ -59,7 +59,7 @@ Or build and install the Arch package from the checkout with `makepkg -si`. Ther
 1. Launch **Asciiscape** from the application menu or run `asciiscape`.
 2. Add an image to a layer and position it on the canvas; set the cell size (smaller cells mean more detail and more GPU cost).
 3. Adjust parallax and inflate; a depth map is generated in the background, or use **Generate Depth** / **Select Depth**.
-4. Add effect modules and press **Start**; **Autostart** installs and enables the user service.
+4. Add effect modules and press **Start** to run the engine while the editor is open; **Start service** installs the user service so the wallpaper keeps running after you close the editor.
 
 Without the ONNX package, use **Export Template** and paint a depth map, or generate one in the browser with the OWL3D Depth Map Generator (https://owl3d.com/tools/depth-map-generator), which runs the same Depth Anything V2 Small model (Apache-2.0) locally in the browser; assign the result with **Select Depth**.
 
@@ -86,7 +86,7 @@ Flags: `--spec FILE`, `--lib DIR`, `--snapshot OUT.png|-`, `--size WxH`, `--seco
 - Audio silent after login: the engine retries `parec` every 2 seconds until the audio server is available; check `systemctl --user status pipewire pipewire-pulse wireplumber`.
 - No depth maps: generation downloads the 27 MB Depth Anything V2 Small ONNX model to `~/.cache/asciiscape/` and needs `python-onnxruntime-cpu` (`sudo pacman -S python-onnxruntime-cpu`); without it, the model or the network, layers render without parallax and manual depth selection still works. Alternatives: **Export Template** + **Select Depth**, or the browser-based OWL3D Depth Map Generator (https://owl3d.com/tools/depth-map-generator), which runs the same Depth Anything V2 Small model (Apache-2.0) locally in the browser.
 - NVIDIA memory: the driver's Wayland/EGL present path slowly leaks memory per presented frame. The unit caps memory at 400 MB and restarts daily; see [docs/troubleshooting.md](docs/troubleshooting.md).
-- Fullscreen: the monitor hosting a fullscreen window pauses automatically on Hyprland and resumes on exit; there is no toggle.
+- Fullscreen: on Hyprland the engine detects fullscreen clients itself and pauses only the monitor(s) hosting them, resuming on exit while other monitors keep rendering; see [docs/troubleshooting.md](docs/troubleshooting.md).
 - After a package upgrade: restart the service (`systemctl --user restart asciiscape.service`) or let the GUI detect the stale engine.
 - GTK/Python errors: the GUI requires GTK 4.10+ and Python 3 with PyGObject, Pycairo, numpy and Pillow.
 

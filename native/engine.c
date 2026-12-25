@@ -16,7 +16,8 @@
 //            single offscreen preview frames to the GUI on request.
 // Settings come from $XDG_CONFIG_HOME/asciiscape/engine.json and are re-read when it changes.
 // A line "pause [OUTPUT...]" on stdin or the preview socket sets which monitors stop
-// drawing; the GUI sends these on Hyprland whenever a fullscreen window covers a monitor.
+// drawing. On Hyprland the engine also detects fullscreen clients itself (hyprctl when
+// HYPRLAND_INSTANCE_SIGNATURE is set) and pauses the affected outputs.
 // Output frames present with swap interval 0 (SWAP_INTERVAL_POLICY) so a compositor
 // withholding presentation feedback for an occluded layer surface cannot stall the loop.
 // Runtime counters are exposed on the abstract socket asciiscape-stats-<uid> and `--info`.
@@ -26,6 +27,7 @@
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <math.h>
 #include <poll.h>
 #include <signal.h>
@@ -39,12 +41,14 @@
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/timerfd.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 #include <pango/pangocairo.h>
 #include <wayland-client.h>
 #include <wayland-egl.h>
 #include "engine.h"
+#include "json.h"
 #include "spec.h"
 #include "audio.h"
 #include "stack.h"
@@ -2166,6 +2170,295 @@ static int find_in_path(const char *name, char *out, size_t outsz) {
     return 0;
 }
 
+// ---- Hyprland fullscreen auto-pause -----------------------------------------
+// When HYPRLAND_INSTANCE_SIGNATURE is set and hyprctl is on PATH, the engine
+// itself polls `hyprctl monitors -j` / `hyprctl clients -j` about once per
+// second and pauses the outputs hosting fullscreen clients, the same way the
+// `pause NAME...` command does. Children are spawned with fork/execvp (no
+// shell), their stdout is read non-blockingly in the main poll loop, at most
+// one child runs at a time, and a hung child is killed. If hyprctl or
+// Hyprland goes away the automatic pauses are cleared and outputs resume.
+#define AUTO_PAUSE_INTERVAL 1.0
+#define AUTO_PAUSE_CHILD_TIMEOUT 0.75
+#define AUTO_PAUSE_MAX_BUF (2u * 1024u * 1024u)
+
+struct auto_pause_state {
+    int enabled;
+    double next_poll;
+    pid_t pid;
+    int fd;
+    int stage;                 // 0 = monitors, 1 = clients
+    double started;
+    char *buf;
+    size_t len, cap;
+    int overflow;
+    struct { int id; char name[64]; } monitors[32];
+    int nmonitors;
+    char last_line[1024];      // last applied automatic pause set
+    int active;                // a non-empty automatic set is applied
+};
+static struct auto_pause_state auto_pause = { .fd = -1 };
+
+static void auto_pause_buf_reset(void) {
+    auto_pause.len = 0;
+    auto_pause.overflow = 0;
+    if (auto_pause.buf) auto_pause.buf[0] = 0;
+}
+
+static void auto_pause_buf_append(const char *data, size_t n) {
+    if (auto_pause.overflow) return;
+    if (auto_pause.len + n + 1 > AUTO_PAUSE_MAX_BUF) { auto_pause.overflow = 1; return; }
+    size_t need = auto_pause.len + n + 1;
+    if (need > auto_pause.cap) {
+        size_t cap = auto_pause.cap ? auto_pause.cap : 8192;
+        while (cap < need) cap *= 2;
+        if (cap > AUTO_PAUSE_MAX_BUF) cap = AUTO_PAUSE_MAX_BUF;
+        char *nb = realloc(auto_pause.buf, cap);
+        if (!nb) { auto_pause.overflow = 1; return; }
+        auto_pause.buf = nb;
+        auto_pause.cap = cap;
+    }
+    memcpy(auto_pause.buf + auto_pause.len, data, n);
+    auto_pause.len += n;
+    auto_pause.buf[auto_pause.len] = 0;
+}
+
+static void auto_pause_close_child(void) {
+    if (auto_pause.fd >= 0) { close(auto_pause.fd); auto_pause.fd = -1; }
+    if (auto_pause.pid > 0) {
+        int status;
+        if (waitpid(auto_pause.pid, &status, WNOHANG) == 0) {
+            kill(auto_pause.pid, SIGKILL);
+            waitpid(auto_pause.pid, &status, 0);
+        }
+        auto_pause.pid = 0;
+    }
+}
+
+static void auto_pause_clear(void) {
+    if (auto_pause.active) apply_pause_line("");
+    auto_pause.active = 0;
+    auto_pause.last_line[0] = 0;
+}
+
+static void auto_pause_fail(double now) {
+    auto_pause_close_child();
+    auto_pause_buf_reset();
+    auto_pause.nmonitors = 0;
+    auto_pause.stage = 0;
+    auto_pause_clear();
+    auto_pause.next_poll = now + AUTO_PAUSE_INTERVAL;
+}
+
+static void auto_pause_spawn(int stage, double now) {
+    int pfd[2] = {-1, -1};
+    if (pipe(pfd) != 0) { auto_pause_fail(now); return; }
+    int fl = fcntl(pfd[0], F_GETFL, 0);
+    if (fl >= 0) fcntl(pfd[0], F_SETFL, fl | O_NONBLOCK);
+    fcntl(pfd[0], F_SETFD, FD_CLOEXEC);
+    fcntl(pfd[1], F_SETFD, FD_CLOEXEC);
+    pid_t pid = fork();
+    if (pid < 0) { close(pfd[0]); close(pfd[1]); auto_pause_fail(now); return; }
+    if (pid == 0) {
+        close(pfd[0]);
+        int devnull_in = open("/dev/null", O_RDONLY);
+        if (devnull_in >= 0) { dup2(devnull_in, STDIN_FILENO); if (devnull_in > 2) close(devnull_in); }
+        int devnull_err = open("/dev/null", O_WRONLY);
+        if (devnull_err >= 0) { dup2(devnull_err, STDERR_FILENO); if (devnull_err > 2) close(devnull_err); }
+        dup2(pfd[1], STDOUT_FILENO);
+        if (pfd[1] > 2) close(pfd[1]);
+        prctl(PR_SET_PDEATHSIG, SIGKILL);
+        char *argv[4];
+        argv[0] = (char *)"hyprctl";
+        argv[1] = (char *)(stage == 0 ? "monitors" : "clients");
+        argv[2] = (char *)"-j";
+        argv[3] = NULL;
+        execvp("hyprctl", argv);
+        _exit(127);
+    }
+    close(pfd[1]);
+    auto_pause.pid = pid;
+    auto_pause.fd = pfd[0];
+    auto_pause.stage = stage;
+    auto_pause.started = now_seconds();
+    auto_pause_buf_reset();
+}
+
+static int auto_pause_parse_monitors(const char *text) {
+    struct json *root = json_parse(text);
+    if (!root || root->type != JSON_ARRAY) { json_free(root); return 0; }
+    auto_pause.nmonitors = 0;
+    for (int i = 0; i < root->count && auto_pause.nmonitors < 32; i++) {
+        struct json *m = root->items[i];
+        if (!m || m->type != JSON_OBJECT) continue;
+        struct json *idj = json_get(m, "id"), *namej = json_get(m, "name");
+        if (!idj || idj->type != JSON_NUMBER) continue;
+        if (!namej || namej->type != JSON_STRING || !namej->string || !*namej->string) continue;
+        double d = idj->number;
+        if (d < 0 || d > 1e9 || d != floor(d)) continue;
+        if (strlen(namej->string) >= sizeof auto_pause.monitors[0].name) continue;
+        auto_pause.monitors[auto_pause.nmonitors].id = (int)d;
+        snprintf(auto_pause.monitors[auto_pause.nmonitors].name,
+                 sizeof auto_pause.monitors[0].name, "%s", namej->string);
+        auto_pause.nmonitors++;
+    }
+    json_free(root);
+    return 1;
+}
+
+static int auto_pause_parse_clients(const char *text) {
+    struct json *root = json_parse(text);
+    if (!root || root->type != JSON_ARRAY) { json_free(root); return 0; }
+    char names[16][64];
+    int nn = 0;
+    for (int i = 0; i < root->count; i++) {
+        struct json *c = root->items[i];
+        if (!c || c->type != JSON_OBJECT) continue;
+        double fs = json_number(c, "fullscreen", 0);
+        double fsc = json_number(c, "fullscreenClient", 0);
+        if (!(fs > 0) && !(fsc > 0)) continue;
+        struct json *mj = json_get(c, "monitor");
+        const char *name = NULL;
+        if (mj && mj->type == JSON_NUMBER) {
+            double d = mj->number;
+            if (d == floor(d)) {
+                for (int k = 0; k < auto_pause.nmonitors; k++)
+                    if (auto_pause.monitors[k].id == (int)d) { name = auto_pause.monitors[k].name; break; }
+            }
+        } else if (mj && mj->type == JSON_STRING && mj->string) {
+            name = mj->string;
+        }
+        if (!name || !*name || strlen(name) >= 64) continue;
+        int dup = 0;
+        for (int k = 0; k < nn; k++) if (!strcmp(names[k], name)) { dup = 1; break; }
+        if (!dup && nn < 16) snprintf(names[nn++], sizeof names[0], "%s", name);
+    }
+    json_free(root);
+
+    char line[1024] = "";
+    for (int i = 0; i < nn; i++) {
+        size_t used = strlen(line);
+        if (used + strlen(names[i]) + 2 >= sizeof line) break;
+        if (used) strncat(line, " ", sizeof line - used - 1);
+        strncat(line, names[i], sizeof line - strlen(line) - 1);
+    }
+    if (strcmp(line, auto_pause.last_line) != 0) {
+        snprintf(auto_pause.last_line, sizeof auto_pause.last_line, "%s", line);
+        if (line[0]) {
+            apply_pause_line(line);
+            auto_pause.active = 1;
+        } else if (auto_pause.active) {
+            apply_pause_line("");
+            auto_pause.active = 0;
+        }
+    }
+    return 1;
+}
+
+static void auto_pause_child_finished(void) {
+    double now = now_seconds();
+    if (auto_pause.fd >= 0) { close(auto_pause.fd); auto_pause.fd = -1; }
+    pid_t pid = auto_pause.pid;
+    auto_pause.pid = 0;
+    int status = 0;
+    if (pid > 0) {
+        pid_t r = 0;
+        for (int tries = 50; tries > 0; tries--) {
+            r = waitpid(pid, &status, WNOHANG);
+            if (r != 0) break;
+            usleep(1000);
+        }
+        if (r == 0) {
+            kill(pid, SIGKILL);
+            waitpid(pid, &status, 0);
+        }
+    }
+    int ok = pid > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0 &&
+             !auto_pause.overflow && auto_pause.buf;
+    if (auto_pause.buf) auto_pause.buf[auto_pause.len] = 0;
+    int stage = auto_pause.stage;
+    if (!ok) { auto_pause_fail(now); return; }
+    if (stage == 0) {
+        if (!auto_pause_parse_monitors(auto_pause.buf)) { auto_pause_fail(now); return; }
+        auto_pause_spawn(1, now);
+    } else {
+        if (!auto_pause_parse_clients(auto_pause.buf)) { auto_pause_fail(now); return; }
+        auto_pause.nmonitors = 0;
+        auto_pause_buf_reset();
+        auto_pause.stage = 0;
+        auto_pause.next_poll = now + AUTO_PAUSE_INTERVAL;
+    }
+}
+
+static void auto_pause_handle_io(void) {
+    if (auto_pause.fd < 0) return;
+    for (;;) {
+        char tmp[8192];
+        ssize_t n = read(auto_pause.fd, tmp, sizeof tmp);
+        if (n > 0) { auto_pause_buf_append(tmp, (size_t)n); continue; }
+        if (n == 0) { auto_pause_child_finished(); return; }
+        if (errno == EINTR) continue;
+        if (errno == EAGAIN || errno == EWOULDBLOCK) return;
+        auto_pause_fail(now_seconds());
+        return;
+    }
+}
+
+static int auto_pause_fd(void) {
+    return auto_pause.enabled ? auto_pause.fd : -1;
+}
+
+static int auto_pause_timeout(double now) {
+    if (!auto_pause.enabled) return -1;
+    double due = auto_pause.pid > 0 ? auto_pause.started + AUTO_PAUSE_CHILD_TIMEOUT : auto_pause.next_poll;
+    double ms = (due - now) * 1000.0;
+    if (ms < 0) ms = 0;
+    if (ms > 2000) ms = 2000;
+    return (int)ms + 1;
+}
+
+static void auto_pause_tick(double now) {
+    if (!auto_pause.enabled) return;
+    const char *sig = getenv("HYPRLAND_INSTANCE_SIGNATURE");
+    if (!sig || !*sig) {
+        auto_pause.enabled = 0;
+        auto_pause_close_child();
+        auto_pause_clear();
+        return;
+    }
+    if (auto_pause.pid > 0 && now - auto_pause.started > AUTO_PAUSE_CHILD_TIMEOUT) {
+        auto_pause_fail(now);
+        return;
+    }
+    if (auto_pause.pid == 0 && now >= auto_pause.next_poll) {
+        auto_pause_spawn(0, now);
+    }
+}
+
+static void auto_pause_init(void) {
+    auto_pause.enabled = 0;
+    auto_pause.pid = 0;
+    auto_pause.fd = -1;
+    auto_pause.stage = 0;
+    auto_pause.next_poll = 0;
+    auto_pause.started = 0;
+    auto_pause.nmonitors = 0;
+    auto_pause.active = 0;
+    auto_pause.last_line[0] = 0;
+    const char *sig = getenv("HYPRLAND_INSTANCE_SIGNATURE");
+    if (!sig || !*sig) return;
+    char path[4096];
+    if (!find_in_path("hyprctl", path, sizeof path)) return;
+    auto_pause.enabled = 1;
+    auto_pause.next_poll = now_seconds() + 0.2;
+}
+
+static void auto_pause_shutdown(void) {
+    if (auto_pause.pid > 0) auto_pause_close_child();
+    if (auto_pause.fd >= 0) { close(auto_pause.fd); auto_pause.fd = -1; }
+    if (auto_pause.buf) { free(auto_pause.buf); auto_pause.buf = NULL; auto_pause.cap = 0; }
+}
+
 static const char *info_yn(int v) { return v ? "yes" : "no"; }
 
 static void stats_socket_name(char *name, size_t cap) {
@@ -2722,10 +3015,11 @@ int main(int argc, char **argv) {
     }
     preview_socket_init();
     stats_socket_init();
+    auto_pause_init();
     signal(SIGTERM, on_quit_signal);
     signal(SIGINT, on_quit_signal);
-    struct pollfd fds[8] = {{wl_display_get_fd(display), POLLIN}, {timer, POLLIN}, {watch, POLLIN}, {0, POLLIN},
-                            {preview.listen_fd, POLLIN}, {-1, 0}, {-1, 0}, {stats_listen_fd, POLLIN}};
+    struct pollfd fds[9] = {{wl_display_get_fd(display), POLLIN}, {timer, POLLIN}, {watch, POLLIN}, {0, POLLIN},
+                            {preview.listen_fd, POLLIN}, {-1, 0}, {-1, 0}, {stats_listen_fd, POLLIN}, {-1, 0}};
     for (;;) {
         if (quit_requested) break;
         double now = now_seconds();
@@ -2736,6 +3030,7 @@ int main(int argc, char **argv) {
         wl_list_for_each(o, &outputs, link) frame_watchdog(o, now);
         process_redraws(now);
         preview_process(now_seconds());
+        auto_pause_tick(now_seconds());
         int want = (int)outputs_want_fps(now);
         if (want != rate) arm(timer, rate = want);
 
@@ -2745,12 +3040,16 @@ int main(int argc, char **argv) {
         fds[5].events = POLLIN | (preview.send_off < preview.send_len ? POLLOUT : 0);
         fds[6].fd = audio_fd();
         fds[6].events = POLLIN;
+        fds[8].fd = auto_pause_fd();
+        fds[8].events = POLLIN;
         while (wl_display_prepare_read(display)) wl_display_dispatch_pending(display);
         wl_display_flush(display);
         int timeout = preview_poll_timeout();
         int audio_timeout = audio_poll_timeout(now_seconds());
         if (audio_timeout >= 0 && (timeout < 0 || audio_timeout < timeout)) timeout = audio_timeout;
-        if (poll(fds, 8, timeout) < 0) { wl_display_cancel_read(display); continue; }
+        int auto_timeout = auto_pause_timeout(now_seconds());
+        if (auto_timeout >= 0 && (timeout < 0 || auto_timeout < timeout)) timeout = auto_timeout;
+        if (poll(fds, 9, timeout) < 0) { wl_display_cancel_read(display); continue; }
         if (fds[0].revents & POLLIN) wl_display_read_events(display); else wl_display_cancel_read(display);
         if (fds[0].revents & (POLLHUP | POLLERR)) return 0;
         wl_display_dispatch_pending(display);
@@ -2765,6 +3064,7 @@ int main(int argc, char **argv) {
         }
         if (fds[6].fd >= 0 && fds[6].revents) audio_handle_io();
         if (fds[7].fd >= 0 && (fds[7].revents & POLLIN)) stats_serve();
+        if (fds[8].fd >= 0 && fds[8].revents) auto_pause_handle_io();
         if (fds[2].revents & POLLIN) {
             char events[4096] __attribute__((aligned(__alignof__(struct inotify_event))));
             ssize_t n = read(watch, events, sizeof events);
@@ -2811,6 +3111,7 @@ int main(int argc, char **argv) {
         wl_list_for_each(o, &outputs, link) frame_watchdog(o, now);
         process_redraws(now);
     }
+    auto_pause_shutdown();
     audio_shutdown();
     return 0;
 }

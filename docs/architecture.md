@@ -11,7 +11,7 @@ Asciiscape renders a JSON wallpaper spec to ASCII on Wayland layer-shell surface
 | `native/spec.c` | Legacy single-shader spec parser (`shader`, `media`, `uniforms`) |
 | `native/audio.c` | `parec` capture and FFT analysis of the default sink monitor |
 | `native/presets.c` | Built-in presets: `fluid`, `flow`, `matrix`, `yin-yang` |
-| `gui.py` | GTK 4 editor, config persistence, spec emission, preview client, autostart unit |
+| `gui.py` | GTK 4 editor, config persistence, spec emission, preview client, user service unit generation |
 | `preview.py` | Preview socket client (`frame ...` request, RGBA frame response) |
 | `canvas_logic.py` | Millimetre canvas transform, hit-testing and drag math |
 | `workspace_model.py` | GTK-free config normalization, manifest access, stack spec emission |
@@ -25,7 +25,7 @@ Asciiscape renders a JSON wallpaper spec to ASCII on Wayland layer-shell surface
 - A single `poll()` loop serves Wayland events, the timer tick, stdin commands, the preview socket and the stats socket. Frames are paced by `wl_surface.frame` callbacks and the configured active/idle frame rates from `engine.json`.
 - Outputs present with swap interval 0. This keeps the main loop non-blocking when a compositor withholds presentation feedback or frame callbacks for an occluded surface.
 - Frame callbacks carry a generation counter; a callback from an older generation is ignored. If a callback stays pending past a timeout the output is marked starved, probes at a low rate, and recovers on the next current-generation callback or immediate redraw.
-- `pause NAME...` on stdin or the preview socket pauses the listed outputs; an empty list resumes all. The GTK editor sends pause lines for monitors hosting fullscreen clients when `hyprctl` is available.
+- `pause NAME...` on stdin or the preview socket pauses the listed outputs; an empty list resumes all. On Hyprland, the engine itself polls `hyprctl monitors`/`clients` about once per second (when `HYPRLAND_INSTANCE_SIGNATURE` is set and `hyprctl` is on PATH) and applies per-monitor fullscreen pauses through the same mechanism; it clears automatic pauses and resumes outputs if `hyprctl` or Hyprland goes away. The GUI does not send fullscreen pause lines; the `pause` command remains for manual control.
 - `--info` prints version, protocols, outputs, EGL/GLES renderer, audio state, spec status and live counters from the stats socket (`frames`, `starved`, `recovered`, `slow_swaps`, `max_swap_ms`, `paused`, `starved_outputs`).
 
 ## Cell shader model

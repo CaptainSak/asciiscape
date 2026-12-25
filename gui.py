@@ -20,7 +20,6 @@ import copy
 import math
 import threading
 import queue
-import shutil
 
 from canvas_logic import CanvasLogic, DragMode
 from layer_ids import ensure_layer_ids, sanitize_layers, move_layer, is_valid_layer_id, new_layer_id
@@ -29,8 +28,7 @@ from workspace_model import (
     load_manifest, migrate_config, emit_stack_spec, new_module_instance,
     CONFIG_VERSION, LAYER_DEFAULTS, PRESENTATION_DEFAULTS, ENGINE_DEFAULTS,
     snap_slider_value, slider_at_default,
-    parse_print_layout, detect_audio_service_units, should_poll_fullscreen,
-    fullscreen_monitor_names, copy_to_clipboard,
+    parse_print_layout, detect_audio_service_units, copy_to_clipboard,
     gtk_version_supported,
     BLEND_LABELS, parse_proc_start_epoch, service_binary_is_stale,
     set_layer_image,
@@ -528,14 +526,12 @@ class AsciiscapeApp(Gtk.Application):
         self.config = {}
         self.manifest = None
         self.migration_report = None
-        self.paused_monitors = set()
         self._updating_ui = False
         self._shader_timer_id = 0
         self.preview_manager = None
         self.win = None
         self._preview_visibility_timer_id = 0
         self._preview_active = False
-        self._fullscreen_timer_id = 0
         self.widgets = {}
         self.engine_widgets = {}
         self.layer_rows = {}
@@ -564,48 +560,14 @@ class AsciiscapeApp(Gtk.Application):
 
         self.monitor_names = []
         self.monitor_geometry = {}
-        # Compositor-agnostic monitor geometry. `asciiscape-engine
-        # --print-layout` (Wayland registry -> mm layout) is the primary source;
-        # hyprctl is only an optional extra (fallback/enrichment when Hyprland is
-        # present); Virtual is the last resort.
-        self._hyprctl_ok = bool(shutil.which("hyprctl")) and bool(os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"))
+        # Compositor-agnostic monitor geometry from `asciiscape-engine
+        # --print-layout` (Wayland registry -> mm layout); Virtual is the last resort.
         try:
             out = subprocess.check_output([ENGINE_PATH, "--print-layout"], stderr=subprocess.DEVNULL,
                                           text=True, timeout=5)
             self.monitor_geometry = parse_print_layout(out)
         except Exception:
             self.monitor_geometry = {}
-        if self._hyprctl_ok:
-            try:
-                out = subprocess.check_output(["hyprctl", "monitors", "-j"], stderr=subprocess.DEVNULL,
-                                              text=True, timeout=5)
-                monitors = json.loads(out)
-                if not self.monitor_geometry and monitors:
-                    sorted_mons = sorted(monitors, key=lambda m: m.get("x", 0))
-                    curr_x = 0
-                    for m in sorted_mons:
-                        w_mm = float(m.get("physicalWidth", m.get("width", 1920) * 0.25))
-                        h_mm = float(m.get("physicalHeight", m.get("height", 1080) * 0.25))
-                        if int(m.get("transform", 0)) % 2 != 0:
-                            w_mm, h_mm = h_mm, w_mm
-                        self.monitor_geometry[m["name"]] = {"x": curr_x, "y": 0, "w": w_mm,
-                                                            "h": h_mm, "id": -1}
-                        curr_x += w_mm
-                elif monitors:
-                    # optional extra: add any Hyprland monitor missing from engine output
-                    right = max((g["x"] + g["w"] for g in self.monitor_geometry.values()), default=0.0)
-                    for m in monitors:
-                        name = m.get("name")
-                        if name and name not in self.monitor_geometry:
-                            w_mm = float(m.get("physicalWidth", m.get("width", 1920) * 0.25))
-                            h_mm = float(m.get("physicalHeight", m.get("height", 1080) * 0.25))
-                            if int(m.get("transform", 0)) % 2 != 0:
-                                w_mm, h_mm = h_mm, w_mm
-                            self.monitor_geometry[name] = {"x": right, "y": 0.0, "w": w_mm,
-                                                           "h": h_mm, "id": -1}
-                            right += w_mm
-            except Exception:
-                pass
         if not self.monitor_geometry:
             self.monitor_geometry = {"Virtual": {"x": 0.0, "y": 0.0, "w": 1920.0, "h": 1080.0, "id": -1}}
         self.monitor_names = list(self.monitor_geometry.keys())
@@ -1972,11 +1934,11 @@ WantedBy=default.target
                 if self.process is not None:
                     self.stop_engine()
                 if hasattr(self, "status_label"):
-                    self.status_label.set_text("Engine moved to background autostart.")
+                    self.status_label.set_text("Engine moved to the background service.")
                 success = True
             except Exception as e:
                 if hasattr(self, "status_label"):
-                    self.status_label.set_text(f"Autostart failed: {e}")
+                    self.status_label.set_text(f"Start service failed: {e}")
         else:
             try:
                 subprocess.run(["systemctl", "--user", "disable", "--now", "asciiscape.service"], stderr=subprocess.DEVNULL)
@@ -2069,86 +2031,9 @@ WantedBy=default.target
                                             stdin=subprocess.PIPE, text=True, bufsize=1)
         except OSError as e:
             self.status_label.set_text(f"Launch failed: {e}"); self.process = None; return
-        self.paused_monitors.clear()
-        self._fullscreen_timer_id = 0
-        self._sync_fullscreen_timer()
-        self.status_label.set_text("Running...")
+        self.status_label.set_text("Running while this window is open — enable Start service to keep the wallpaper after closing.")
         self.start_btn.set_sensitive(False); self.stop_btn.set_sensitive(True)
         GLib.timeout_add(500, self._check_process)
-
-    def _pause_target_ready(self):
-        """True when pause commands can reach an engine: either the engine
-        launched from this GUI (stdin pipe) or the background service daemon
-        (daemon-served preview socket)."""
-        if self.process is not None and self.process.poll() is None:
-            return True
-        pm = self.preview_manager
-        return bool(pm is not None and getattr(pm, "connected", False))
-
-    def _send_pause(self):
-        names = sorted(self.paused_monitors)
-        sent = False
-        if self.process and self.process.stdin:
-            try:
-                self.process.stdin.write("pause " + " ".join(names) + "\n")
-                self.process.stdin.flush()
-                sent = True
-            except Exception:
-                pass
-        if not sent and self.preview_manager is not None:
-            try:
-                sent = bool(self.preview_manager.send_pause(names))
-            except Exception:
-                sent = False
-        return sent
-
-    def _fullscreen_poll_enabled(self):
-        # Always-on per-monitor fullscreen pause: poll whenever hyprctl is
-        # available and a pause target exists. No user toggle.
-        return should_poll_fullscreen(self._hyprctl_ok, self._pause_target_ready())
-
-    def _sync_fullscreen_timer(self):
-        enabled = self._fullscreen_poll_enabled()
-        ready = self._pause_target_ready()
-        if not enabled or not ready:
-            if self._fullscreen_timer_id:
-                GLib.source_remove(self._fullscreen_timer_id)
-                self._fullscreen_timer_id = 0
-            if self.paused_monitors:
-                self.paused_monitors.clear()
-                # If hyprctl disappeared while a fullscreen monitor was paused,
-                # resume it; if the engine simply went away there is nobody to tell.
-                if ready:
-                    self._send_pause()
-            return
-        if not self._fullscreen_timer_id:
-            self._fullscreen_timer_id = GLib.timeout_add(1000, self._check_fullscreen)
-
-    def _check_fullscreen(self):
-        if not self._fullscreen_poll_enabled():
-            self._fullscreen_timer_id = 0
-            if self.paused_monitors:
-                self.paused_monitors.clear()
-                self._send_pause()
-            return False
-        if not self._pause_target_ready():
-            self._fullscreen_timer_id = 0
-            self.paused_monitors.clear()
-            return False
-        try:
-            mout = subprocess.check_output(["hyprctl", "monitors", "-j"], stderr=subprocess.DEVNULL,
-                                           text=True, timeout=2)
-            monks = json.loads(mout)
-            cout = subprocess.check_output(["hyprctl", "clients", "-j"], stderr=subprocess.DEVNULL,
-                                           text=True, timeout=2)
-            clients = json.loads(cout)
-        except Exception:
-            return True
-        paused_names = fullscreen_monitor_names(monks, clients, self.monitor_geometry.keys())
-        if paused_names != self.paused_monitors:
-            self.paused_monitors = paused_names
-            self._send_pause()
-        return True
 
     def _check_process(self):
         if self.process is None:
@@ -2199,19 +2084,13 @@ WantedBy=default.target
 
     def on_stop(self, btn):
         if self.config.get("autostart_enabled"):
-            self.status_label.set_text("Autostart is active. Turn off the Autostart switch to stop.")
+            self.status_label.set_text("Start service is active. Turn it off to stop.")
             return
         self.stop_engine()
         self.status_label.set_text("Stopped.")
         self.start_btn.set_sensitive(True); self.stop_btn.set_sensitive(False)
 
     def stop_engine(self):
-        if self._fullscreen_timer_id:
-            GLib.source_remove(self._fullscreen_timer_id)
-            self._fullscreen_timer_id = 0
-        if self.paused_monitors:
-            self.paused_monitors.clear()
-            self._send_pause()
         if self.process is not None:
             if self.process.stdin:
                 try:
@@ -2574,10 +2453,6 @@ WantedBy=default.target
         return True
 
     def on_preview_state(self, connected):
-        # The background daemon receives pause commands over the preview
-        # socket, so start/stop fullscreen polling when that link comes and goes.
-        if hasattr(self, "_sync_fullscreen_timer"):
-            self._sync_fullscreen_timer()
         if self.win is None or self.canvas is None:
             return
         if connected:
@@ -2699,8 +2574,10 @@ WantedBy=default.target
         self.preset_dd.connect("notify::selected", self._on_preset_selected)
         self._refresh_presets()
         autostart_box = Gtk.Box(spacing=5)
-        autostart_lbl = Gtk.Label(label="Autostart")
+        autostart_box.set_tooltip_text("Install and start the background user service; it starts with your session")
+        autostart_lbl = Gtk.Label(label="Start service")
         self.autostart_sw = Gtk.Switch()
+        self.autostart_sw.set_tooltip_text("Install and start the background user service; it starts with your session")
         self.autostart_sw.set_active(bool(self.config.get("autostart_enabled", False)))
         self.autostart_sw.set_valign(Gtk.Align.CENTER)
         self.autostart_sw.connect("notify::active", self._on_autostart_toggle)
