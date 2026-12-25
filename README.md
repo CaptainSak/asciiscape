@@ -33,18 +33,27 @@ A Wayland-native ASCII wallpaper engine. It renders images as live ASCII art beh
 Wayland compositor with `wlr-layer-shell` (verified on Hyprland; expected on Sway, niri, River, Wayfire and labwc; not GNOME/Mutter). Engine: EGL + OpenGL ES 2, wayland-client, pango/cairo. GUI: GTK 4.10 or newer, Python 3 with PyGObject, Pycairo, numpy and Pillow. Optional: `python-onnxruntime-cpu` (CPU build; the `-cuda`, `-rocm` and `-opt-*` variants also provide the module) for AI depth maps, `pipewire-pulse` for audio capture, `wl-clipboard` for Copy Diagnostics.
 
 ## Install
-From source (build deps: `gcc`, `pkgconf`, `wayland-scanner`, `wayland-protocols`, and the development headers for `wayland`, `wayland-egl`, `egl`, `glesv2` and `pangocairo`):
+
+### Arch package
+
+Download `asciiscape-0.8.0-1-x86_64.pkg.tar.zst` from the [latest release](https://github.com/CaptainSak/asciiscape/releases/latest), then install it:
 
 ```sh
-git clone https://github.com/captainsak/asciiscape.git
-cd asciiscape && make -C native && python3 gui.py
+sudo pacman -U ./asciiscape-0.8.0-1-x86_64.pkg.tar.zst
 ```
-Arch package from the included PKGBUILD:
+
+### From source
+
+Build dependencies: `gcc`, `pkgconf`, `wayland-scanner`, `wayland-protocols`, and the development headers for `wayland`, `wayland-egl`, `egl`, `glesv2` and `pangocairo`.
 
 ```sh
-makepkg -sif
+git clone https://github.com/CaptainSak/asciiscape.git
+cd asciiscape
+make -C native
+python3 gui.py
 ```
-A prebuilt package is published on the GitHub releases page when available. There is no AUR package yet.
+
+Or build and install the Arch package from the checkout with `makepkg -si`. There is no AUR package yet.
 
 ## Use
 1. Launch **Asciiscape** from the application menu or run `asciiscape`.
