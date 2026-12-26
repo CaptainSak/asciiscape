@@ -1,9 +1,11 @@
 // Just enough JSON for wallpaper specs: the whole grammar, no streaming, UTF-8 strings.
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include "json.h"
 
 static const char *at;
+static int failed;
 
 static void space(void) { while (*at == ' ' || *at == '\t' || *at == '\n' || *at == '\r') at++; }
 
@@ -29,7 +31,9 @@ static char *string(void) {
     const char *start = ++at;
     size_t n = 0;
     while (*at && *at != '"') at += *at == '\\' && at[1] ? 2 : 1, n++;
+    if (n > (size_t)1 << 26) { failed = 1; return strdup(""); }
     char *out = malloc(n * 4 + 1), *o = out;
+    if (!out) { failed = 1; return NULL; }
     for (at = start; *at && *at != '"';) {
         if (*at != '\\') { *o++ = *at++; continue; }
         at++;
@@ -51,42 +55,51 @@ static struct json *value(int depth);
 
 static struct json *list(char close, int object, int depth) {
     struct json *j = calloc(1, sizeof *j);
+    if (!j) { failed = 1; return NULL; }
     j->type = object ? JSON_OBJECT : JSON_ARRAY;
     at++;
     for (space(); *at && *at != close; space()) {
+        if (failed) break;
+        if (object && *at != '"') { failed = 1; break; }
         char *key = NULL;
         if (object) {
-            if (*at != '"') break;
             key = string(); space();
-            if (*at == ':') at++;
+            if (!key) { failed = 1; break; }
+            if (*at == ':') at++; else { free(key); failed = 1; break; }
         }
         struct json *v = value(depth + 1);
-        if (!v) { free(key); break; }
-        j->items = realloc(j->items, sizeof *j->items * (j->count + 1));
-        j->keys = realloc(j->keys, sizeof *j->keys * (j->count + 1));
+        if (!v) { free(key); failed = 1; break; }
+        struct json **ni = realloc(j->items, sizeof *j->items * (j->count + 1));
+        if (!ni) { free(key); json_free(v); failed = 1; break; }
+        j->items = ni;
+        char **nk = realloc(j->keys, sizeof *j->keys * (j->count + 1));
+        if (!nk) { free(key); failed = 1; break; }
+        j->keys = nk;
         j->items[j->count] = v; j->keys[j->count++] = key;
         space();
         if (*at == ',') at++;
+        else if (*at != close && *at) { failed = 1; break; }
     }
-    if (*at == close) at++;
+    if (*at == close) at++; else failed = 1;
     return j;
 }
 
 static struct json *value(int depth) {
     space();
-    if (depth > 64) return NULL;
+    if (depth > 64) { failed = 1; return NULL; }
     struct json *j;
     if (*at == '{') return list('}', 1, depth);
     if (*at == '[') return list(']', 0, depth);
     j = calloc(1, sizeof *j);
-    if (*at == '"') { j->type = JSON_STRING; j->string = string(); }
+    if (!j) { failed = 1; return NULL; }
+    if (*at == '"') { j->type = JSON_STRING; j->string = string(); if (!j->string) { free(j); failed = 1; return NULL; } }
     else if (!strncmp(at, "true", 4)) { j->type = JSON_BOOL; j->number = 1; at += 4; }
     else if (!strncmp(at, "false", 5)) { j->type = JSON_BOOL; at += 5; }
     else if (!strncmp(at, "null", 4)) { j->type = JSON_NULL; at += 4; }
     else {
         char *end;
         j->type = JSON_NUMBER; j->number = strtod(at, &end);
-        if (end == at) { free(j); return NULL; }
+        if (end == at || !isfinite(j->number)) { free(j); failed = 1; return NULL; }
         at = end;
     }
     return j;
@@ -94,9 +107,10 @@ static struct json *value(int depth) {
 
 struct json *json_parse(const char *text) {
     at = text;
+    failed = 0;
     struct json *j = value(0);
     space();
-    if (j && *at) { json_free(j); return NULL; }   // trailing garbage: not valid JSON
+    if (failed || (j && *at)) { json_free(j); return NULL; }   // malformed or trailing garbage
     return j;
 }
 

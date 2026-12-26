@@ -557,6 +557,58 @@ def parse_print_layout(text):
     return out
 
 
+# Fixed systemd resource policy for the generated user unit, identical for
+# every renderer: daily restart plus a 300M memory cap. MemoryHigh equals
+# MemoryMax so the cap is enforced without a reclaim phase; Restart=always
+# brings the engine back if the hard cap is ever reached.
+SERVICE_MEMORY_MAX_MB = 300
+SERVICE_MEMORY_HIGH_MB = 300
+SERVICE_RUNTIME_MAX_SEC = 86400
+
+
+def service_unit_text(exec_start, after_units):
+    """Return the generated systemd user unit text for the background service."""
+    return f"""[Unit]
+Description=Asciiscape Wallpaper Engine
+After={' '.join(after_units)}
+PartOf=graphical-session.target
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+ExecStart={exec_start}
+Restart=always
+RestartSec=0
+
+# Fixed limits for the background engine: a daily restart and a 300M memory cap.
+# MemoryHigh equals MemoryMax on purpose: the footprint is almost entirely
+# anonymous, so reclaiming would just slow rendering before the hard cap.
+MemoryHigh={SERVICE_MEMORY_HIGH_MB}M
+MemoryMax={SERVICE_MEMORY_MAX_MB}M
+RuntimeMaxSec={SERVICE_RUNTIME_MAX_SEC}
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+LockPersonality=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target
+"""
+
+
 def detect_audio_service_units(unit_dirs=None):
     """Return installed audio service unit names (in canonical order) among the
     standard user unit directories; used to add ordering hints to the generated

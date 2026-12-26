@@ -5,6 +5,7 @@ The Audio Visualizer module and depth inflation react to audio captured from the
 ## Capture
 
 - Capture uses `parec` from `pipewire-pulse` against the monitor source `@DEFAULT_MONITOR@` (the default output sink). Override the device with the stack field `"audio_device": "<source>"` in the compiled spec / `stack.audio_device` in the GUI config, for example `"my_sink.monitor"`. A microphone source name only captures a microphone if you explicitly set it there.
+- With capture on the default device, the engine checks the default output sink periodically (when `pactl` is available) and switches capture to the new sink. A custom `audio_device` is unaffected. Without `pactl`, capture keeps the initial default monitor until `parec` exits and retries.
 - Capture runs only while an enabled module has an audio-sensitivity parameter above zero or a layer uses **Inflate**. When nothing needs audio the engine does not start `parec`.
 - If the service starts before the audio server, capture retries every 2 seconds, logs the failure cause once per transition, and logs recovery when the stream is available. Silent capture without errors usually means the sink is not playing or the monitor device name differs.
 - Audio values are zero when there is no capture; the visualizer becomes an exact pass-through in silence.

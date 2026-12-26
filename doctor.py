@@ -321,7 +321,17 @@ def check_depth():
         status = "WARN"
     model = MODEL_PATH
     if os.path.exists(model):
-        lines.append(f"model: {model} ({os.path.getsize(model)} bytes)")
+        size = os.path.getsize(model)
+        try:
+            import depth_ai as _DA
+            ok, reason = _DA.verify_model_file(model)
+        except Exception as e:  # pragma: no cover - defensive for partial installs
+            ok, reason = False, str(e)
+        if ok:
+            lines.append(f"model: {model} ({size} bytes, sha256 ok)")
+        else:
+            lines.append(f"model: {model} ({size} bytes) INVALID ({reason}); it will be removed and re-downloaded on next use")
+            status = "WARN"
     else:
         lines.append(f"model: missing at {model} (downloads on first AI depth use; needs network)")
         status = "WARN"
@@ -339,7 +349,7 @@ def check_service():
     lines = []
     status = "OK"
     if not os.path.exists(SERVICE_FILE):
-        lines.append(f"user unit: not installed at {SERVICE_FILE} (enable Autostart in the GUI)")
+        lines.append(f"user unit: not installed at {SERVICE_FILE} (enable Start service in the GUI)")
         status = "WARN"
         return {"name": "Systemd user service", "status": status, "lines": lines}
     lines.append(f"unit file: {SERVICE_FILE}")

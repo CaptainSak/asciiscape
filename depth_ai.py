@@ -21,7 +21,12 @@ from PIL import Image
 
 CACHE_DIR = os.path.expanduser("~/.cache/asciiscape")
 MODEL_PATH = os.path.join(CACHE_DIR, "depth-anything-v2-small.onnx")
-MODEL_URL = "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model_quantized.onnx"
+# Pinned to a specific Hugging Face repository commit so the file is immutable.
+MODEL_COMMIT = "4472b7362082ad9968fee890ca0f1e5aca36b93d"
+MODEL_URL = ("https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/"
+             + MODEL_COMMIT + "/onnx/model_quantized.onnx")
+MODEL_SIZE = 27258801
+MODEL_SHA256 = "fcf51f1b230362b28690bb9d1809bf0431f29cad20534e3f589bd7285547f20d"
 # Bump when the stored map representation or preprocessing changes. Earlier
 # versions stored a 10-step quantized map; this format stores the smooth
 # full-gradient map.
@@ -44,15 +49,66 @@ def cache_path_for_image(input_path, cache_dir=None):
     return os.path.join(d, f"depth_{cache_key_for_image(input_path)}.png")
 
 
-def ensure_model():
-    os.makedirs(CACHE_DIR, exist_ok=True)
-    if os.path.exists(MODEL_PATH) and os.path.getsize(MODEL_PATH) > 1_000_000:
-        return MODEL_PATH
-    print(f"Downloading Depth Anything V2 Small to {MODEL_PATH} ...", file=sys.stderr)
-    tmp = MODEL_PATH + ".part"
-    urllib.request.urlretrieve(MODEL_URL, tmp)
-    os.replace(tmp, MODEL_PATH)
-    return MODEL_PATH
+def file_sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def verify_model_file(path, size=None, sha256=None):
+    """Return (ok, reason) for a downloaded/cached model file."""
+    exp_size = MODEL_SIZE if size is None else size
+    exp_sha = MODEL_SHA256 if sha256 is None else sha256
+    try:
+        actual_size = os.path.getsize(path)
+    except OSError as e:
+        return False, f"missing ({e})"
+    if actual_size != exp_size:
+        return False, f"size {actual_size} != expected {exp_size}"
+    try:
+        digest = file_sha256(path)
+    except OSError as e:
+        return False, f"unreadable ({e})"
+    if digest.lower() != str(exp_sha).lower():
+        return False, f"sha256 {digest[:16]}... != expected {str(exp_sha)[:16]}..."
+    return True, "ok"
+
+
+def _remove_quiet(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def ensure_model(cache_dir=None):
+    model_path = (os.path.join(cache_dir, os.path.basename(MODEL_PATH))
+                  if cache_dir else MODEL_PATH)
+    os.makedirs(os.path.dirname(model_path) or ".", exist_ok=True)
+    if os.path.exists(model_path):
+        ok, reason = verify_model_file(model_path)
+        if ok:
+            return model_path
+        print(f"Depth model {model_path} is invalid ({reason}); removing it and downloading again.",
+              file=sys.stderr)
+        _remove_quiet(model_path)
+    print(f"Downloading Depth Anything V2 Small to {model_path} ...", file=sys.stderr)
+    tmp = model_path + ".part"
+    _remove_quiet(tmp)
+    try:
+        urllib.request.urlretrieve(MODEL_URL, tmp)
+        ok, reason = verify_model_file(tmp)
+        if not ok:
+            raise RuntimeError(f"downloaded depth model failed validation ({reason})")
+        os.replace(tmp, model_path)
+    except Exception as e:
+        _remove_quiet(tmp)
+        if isinstance(e, RuntimeError) and "failed validation" in str(e):
+            raise
+        raise RuntimeError(f"depth model download failed: {e}") from e
+    return model_path
 
 
 def generate(input_path, cache_dir=None):

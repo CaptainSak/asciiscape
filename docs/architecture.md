@@ -20,8 +20,9 @@ Asciiscape renders a JSON wallpaper spec to ASCII on Wayland layer-shell surface
 
 ## Engine loop and outputs
 
-- The engine connects to the Wayland compositor, binds `wl_compositor`, `zwlr_layer_shell_v1`, `wl_shm`, `wl_output`, `wp_viewporter`, `wp_fractional_scale_manager_v1`, `wp_cursor_shape_manager_v1` and `wl_seat`.
+- The engine connects to the Wayland compositor and binds `wl_compositor` and `zwlr_layer_shell_v1`, both required, at the advertised version capped at what the engine supports, plus one `wl_output` per output at any advertised version (older versions use a fallback output name until the real one arrives). The optional `wp_viewporter`, `wp_fractional_scale_manager_v1`, `wp_cursor_shape_manager_v1` and `wl_seat` globals are bound when advertised and guarded when absent.
 - Each output gets one layer surface with an EGL surface sized to its logical size times quality and fractional scale. Layers stay on the background layer and are not keyboard-interactive.
+- Pointer input arrives through `wl_seat` only while the cursor is over an exposed layer surface. When a normal window is under the cursor, that window receives the pointer and parallax holds its last position; Wayland has no global pointer protocol.
 - A single `poll()` loop serves Wayland events, the timer tick, stdin commands, the preview socket and the stats socket. Frames are paced by `wl_surface.frame` callbacks and the configured active/idle frame rates from `engine.json`.
 - Outputs present with swap interval 0. This keeps the main loop non-blocking when a compositor withholds presentation feedback or frame callbacks for an occluded surface.
 - Frame callbacks carry a generation counter; a callback from an older generation is ignored. If a callback stays pending past a timeout the output is marked starved, probes at a low rate, and recovers on the next current-generation callback or immediate redraw.

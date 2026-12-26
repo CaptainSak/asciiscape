@@ -1,6 +1,6 @@
 # Maintainer: Captain_Sak <sakioth@hotmail.com>
 pkgname=asciiscape
-pkgver=0.8.1
+pkgver=0.8.2
 pkgrel=1
 pkgdesc="Wayland-native ASCII wallpaper engine with a GTK4 editor and per-layer AI depth parallax"
 arch=('x86_64')

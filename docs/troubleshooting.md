@@ -1,6 +1,6 @@
 # Troubleshooting
 
-This page covers diagnostics, fullscreen pause, NVIDIA memory behavior, the user unit limits and logs.
+This page covers diagnostics, fullscreen pause, memory limits, the user unit limits and logs.
 
 ## Diagnostics first
 
@@ -21,7 +21,7 @@ Run `asciiscape-doctor` (or `python3 doctor.py` from a checkout). It prints one 
 
 ## Nothing appears or the engine exits
 
-- The compositor must advertise `zwlr_layer_shell_v1`. GNOME/Mutter does not, so layer-shell wallpaper cannot run there. Hyprland is verified; Sway, niri, River, Wayfire and labwc are expected to work. Check `asciiscape-engine --info` for `protocols:` and `outputs:`.
+- The compositor must advertise `zwlr_layer_shell_v1`. GNOME/Mutter does not, so layer-shell wallpaper cannot run there. Hyprland, Sway, labwc, Wayfire and niri are verified; River needs a compatible separate window manager and is untested. Check `asciiscape-engine --info` for `protocols:` and `outputs:`.
 - Check that the engine binary and the spec exist at the paths in the user unit (`systemctl --user cat asciiscape.service`). Running `asciiscape-engine --info` with the unit's `--spec`/`--lib` arguments prints the failing connection or spec error.
 - If the service starts before the graphical session, the unit is ordered after `graphical-session.target`; restart it after logging in or let the GUI start it.
 
@@ -29,18 +29,16 @@ Run `asciiscape-doctor` (or `python3 doctor.py` from a checkout). It prints one 
 
 - On Hyprland, the engine polls `hyprctl monitors`/`clients` about once per second itself (when `HYPRLAND_INSTANCE_SIGNATURE` is set and `hyprctl` is on PATH) and pauses the outputs hosting a fullscreen client through the normal pause path. Only those outputs pause; the other monitors keep rendering at their configured rates, and paused outputs resume on exit. This runs in the engine whether it was started from the editor or by the user service; the editor does not send fullscreen pause lines. The stdin/preview `pause` command remains available for manual control.
 - On other compositors, or when `hyprctl` is unavailable, fullscreen pause is inactive and nothing is paused.
-- The engine presents frames with swap interval 0. On NVIDIA's Wayland/EGL path, interval-1 swaps can wait for presentation feedback that a compositor withholds for a layer surface covered by a fullscreen window; that wait blocked the whole single-threaded loop and froze the other monitor. Interval 0 removes the wait, so an occluded output cannot stall the loop.
+- The engine presents frames with swap interval 0. With interval 1, a swap can wait for presentation feedback that a compositor withholds for a layer surface covered by a fullscreen window; that wait blocks the single-threaded loop and stalls the other monitor. Interval 0 removes the wait, so an occluded output cannot stall the loop.
 - Outputs whose frame callbacks are withheld are detected as starved: they switch to low-rate probe frames (2 fps) while keeping one generation-tracked callback outstanding, and resume normal pacing on the next current callback or an immediate redraw. The free monitor stays at its configured active/idle rate.
 - Journal lines report rate-limited `paused`/`resumed`, `starved`, `recovered from starved` and `slow swap` transitions. Counters (`frames`, `starved`, `recovered`, `max_swap_ms`, `slow_swaps`, `paused`, `starved_outputs`) are available from `asciiscape-engine --info` or the stats socket.
 
-## NVIDIA memory growth
+## Memory and the user unit
 
-- NVIDIA's Wayland/EGL present path slowly leaks memory per presented frame in the driver, independent of Asciiscape's own allocations. The growth scales with presented frames (outputs times frame rate) and is not caused by the shader or textures. Mesa software rendering and other drivers do not show this growth.
-- Because the growth is per presented frame, swap interval 0 does not remove it; the engine relies on bounded service lifetime and memory limits instead of trying to free driver-side memory.
-- The generated user unit sets `MemoryHigh=400M` and `MemoryMax=400M` (matching values so the cgroup acts as a hard ceiling rather than thrashing on reclaim), `RuntimeMaxSec=86400` for a daily restart, `Restart=always`, `RestartSec=0`, and a start-limit burst so a crash loop does not spin.
-- On a laptop or desktop with integrated graphics, selecting the Mesa driver (for example via `MESA_LOADER_DRIVER_OVERRIDE`, or removing the NVIDIA EGL device from the session) avoids the leak if NVIDIA rendering is not required.
-- Measure memory with `systemctl --user status asciiscape.service` or `ps -o rss,cmd -p $(systemctl --user show -p MainPID --value asciiscape.service)`. The unit's daily restart resets the process footprint.
-- At high frame rates or many outputs the per-frame growth reaches the 400 MB `MemoryMax` sooner; the unit restarts the engine (`Restart=always`) and `RuntimeMaxSec=86400` still forces a daily restart.
+- The generated user unit caps the engine at 300 MB and restarts it daily: `MemoryHigh=300M` and `MemoryMax=300M` (matching values so the cgroup enforces a hard ceiling without a reclaim phase), `RuntimeMaxSec=86400`, `Restart=always`, `RestartSec=0` and a start-limit burst so a crash loop does not spin.
+- A restart of the service means the 300 MB cap was reached or the daily restart fired. `systemctl --user status asciiscape.service` shows the restart count; `memory.events` shows whether the cgroup hit `high` or `max`.
+- Measure memory with `systemctl --user show -p MainPID --value asciiscape.service` and `ps -o rss,cmd -p <pid>`. The daily restart resets the process footprint.
+- At higher frame rates and more outputs the engine uses more memory, so the cap is reached sooner and the service restarts more often.
 
 ## Audio problems
 

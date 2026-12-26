@@ -76,10 +76,10 @@ static int json_int(const struct json *v, int *out) {
 static char *read_text_file(const char *path, size_t *len_out) {
     FILE *f = fopen(path, "rb");
     if (!f) return NULL;
-    fseek(f, 0, SEEK_END);
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
     long n = ftell(f);
-    if (n < 0) { fclose(f); return NULL; }
-    fseek(f, 0, SEEK_SET);
+    if (n < 0 || (unsigned long)n > 8u * 1024u * 1024u) { fclose(f); return NULL; }
+    if (fseek(f, 0, SEEK_SET) != 0) { fclose(f); return NULL; }
     char *text = malloc((size_t)n + 1);
     if (!text) { fclose(f); return NULL; }
     size_t got = fread(text, 1, (size_t)n, f);

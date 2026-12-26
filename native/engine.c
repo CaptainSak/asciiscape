@@ -32,6 +32,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -82,6 +83,7 @@ struct output {
     struct wl_list link;
     uint32_t global;
     struct wl_output *wl;
+    int wl_version;              // version bound on wl_output (release needs >= 3)
     char name[64];
     struct wl_surface *surface;
     struct zwlr_layer_surface_v1 *layer;
@@ -1540,7 +1542,10 @@ static void destroy_output(struct output *o) {
     if (o->viewport) wp_viewport_destroy(o->viewport);
     if (o->layer) zwlr_layer_surface_v1_destroy(o->layer);
     if (o->surface) wl_surface_destroy(o->surface);
-    wl_output_release(o->wl);
+    if (o->wl) {
+        if (o->wl_version >= 3) wl_output_release(o->wl);
+        else wl_proxy_destroy((struct wl_proxy *)o->wl);
+    }
     wl_list_remove(&o->link);
     free(o->scene.data); preset_destroy(P, &o->scene);
     free(o);
@@ -1671,7 +1676,9 @@ static void seat_capabilities(void *d, struct wl_seat *s, uint32_t caps) {
         wl_pointer = wl_seat_get_pointer(s);
         wl_pointer_add_listener(wl_pointer, &pointer_listener, NULL);
     } else if (!(caps & WL_SEAT_CAPABILITY_POINTER) && wl_pointer) {
-        wl_pointer_release(wl_pointer);
+        // wl_pointer.release exists since version 3; older seats use the local destroy.
+        if (wl_proxy_get_version((struct wl_proxy *)wl_pointer) >= 3) wl_pointer_release(wl_pointer);
+        else wl_pointer_destroy(wl_pointer);
         wl_pointer = NULL; pointer_output = NULL;
     }
 }
@@ -1679,24 +1686,33 @@ static void seat_name(void *d, struct wl_seat *s, const char *name) {}
 static const struct wl_seat_listener seat_listener = {seat_capabilities, seat_name};
 
 static void global(void *data, struct wl_registry *reg, uint32_t name, const char *iface, uint32_t version) {
-    if (!strcmp(iface, wl_compositor_interface.name))
-        compositor = wl_registry_bind(reg, name, &wl_compositor_interface, 4);
-    else if (!strcmp(iface, zwlr_layer_shell_v1_interface.name))
+    // Bind at most min(advertised, version we implement) so compositors that
+    // advertise older global versions never see an invalid bind.
+    if (!strcmp(iface, wl_compositor_interface.name) && !compositor)
+        compositor = wl_registry_bind(reg, name, &wl_compositor_interface, version < 4 ? version : 4);
+    else if (!strcmp(iface, zwlr_layer_shell_v1_interface.name) && !layer_shell && version >= 1)
         layer_shell = wl_registry_bind(reg, name, &zwlr_layer_shell_v1_interface, 1);
-    else if (!strcmp(iface, wp_fractional_scale_manager_v1_interface.name))
+    else if (!strcmp(iface, wp_fractional_scale_manager_v1_interface.name) && !fractional_manager && version >= 1)
         fractional_manager = wl_registry_bind(reg, name, &wp_fractional_scale_manager_v1_interface, 1);
-    else if (!strcmp(iface, wp_viewporter_interface.name))
+    else if (!strcmp(iface, wp_viewporter_interface.name) && !viewporter && version >= 1)
         viewporter = wl_registry_bind(reg, name, &wp_viewporter_interface, 1);
-    else if (!strcmp(iface, wp_cursor_shape_manager_v1_interface.name))
+    else if (!strcmp(iface, wp_cursor_shape_manager_v1_interface.name) && !cursor_manager && version >= 1)
         cursor_manager = wl_registry_bind(reg, name, &wp_cursor_shape_manager_v1_interface, 1);
-    else if (!strcmp(iface, wl_seat_interface.name) && !seat) {
-        seat = wl_registry_bind(reg, name, &wl_seat_interface, version < 5 ? version : 5);
+    else if (!strcmp(iface, wl_seat_interface.name) && !seat && version >= 1) {
+        uint32_t v = version < 5 ? version : 5;
+        seat = wl_registry_bind(reg, name, &wl_seat_interface, v);
         wl_seat_add_listener(seat, &seat_listener, NULL);
-    } else if (!strcmp(iface, wl_output_interface.name) && version >= 3) {
+    } else if (!strcmp(iface, wl_output_interface.name) && version >= 1) {
         struct output *o = calloc(1, sizeof *o);
+        if (!o) return;
         o->global = name; o->scale = 1; o->pointer.x = o->pointer.y = .5f; o->pointer.moved = -1e9;
         o->scene.output = o; o->scene.pointer = &o->pointer; o->scene.time = P->time;
-        o->wl = wl_registry_bind(reg, name, &wl_output_interface, version < 4 ? version : 4);
+        // Fallback name until the wl_output name event arrives; some compositors
+        // advertise older wl_output versions.
+        snprintf(o->name, sizeof o->name, "OUTPUT-%u", name);
+        uint32_t v = version < 4 ? version : 4;
+        o->wl_version = (int)v;
+        o->wl = wl_registry_bind(reg, name, &wl_output_interface, v);
         wl_output_add_listener(o->wl, &output_listener, o);
         wl_list_insert(outputs.prev, &o->link);
         if (globals_ready) create_surface(o);

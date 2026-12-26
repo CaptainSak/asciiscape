@@ -111,6 +111,19 @@ struct audio_ctx {
     int decay_active;
     double last_decay;
 
+    // Default-sink follow: optional pactl get-default-sink poll (same libpulse
+    // package as parec; no extra dependency). When the default sink changes,
+    // parec is restarted so @DEFAULT_MONITOR@ resolves to the new sink.
+    pid_t sink_pid;
+    int sink_fd;
+    char sink_out[128];
+    int sink_out_len;
+    double sink_started;
+    double next_sink_check;
+    int sink_broken;
+    int sink_switch_pending;
+    char last_sink[128];
+
     // Misc
     double last_tick;
 };
@@ -173,7 +186,26 @@ void audio_init(void) {
     A.init = 1;
 }
 
+static void stop_sink_child(void) {
+    if (A.sink_fd >= 0) { close(A.sink_fd); A.sink_fd = -1; }
+    if (A.sink_pid > 0) {
+        int st = 0;
+        kill(A.sink_pid, SIGTERM);
+        int reaped = 0;
+        for (int i = 0; i < 20; i++) {
+            if (waitpid(A.sink_pid, &st, WNOHANG) == A.sink_pid) { reaped = 1; break; }
+            struct timespec ts = {0, 5 * 1000 * 1000};
+            nanosleep(&ts, NULL);
+        }
+        if (!reaped) { kill(A.sink_pid, SIGKILL); waitpid(A.sink_pid, &st, 0); }
+        A.sink_pid = 0;
+    }
+    A.sink_out_len = 0;
+    A.sink_out[0] = 0;
+}
+
 static void stop_child_now(void) {
+    stop_sink_child();
     if (A.pid > 0) {
         kill(A.pid, SIGTERM);
         int st = 0;
@@ -790,8 +822,14 @@ static void parec_err_last_line(char *out, size_t outsz) {
 
 static void capture_mark_working(void) {
     if (!A.source_active || A.test_active || A.audio_working) return;
-    if (A.ever_failed) fprintf(stderr, "asciiscape-engine: audio: capture recovered\n");
-    else fprintf(stderr, "asciiscape-engine: audio: capture started\n");
+    if (A.sink_switch_pending) {
+        fprintf(stderr, "asciiscape-engine: audio: capture switched to new default sink\n");
+        A.sink_switch_pending = 0;
+    } else if (A.ever_failed) {
+        fprintf(stderr, "asciiscape-engine: audio: capture recovered\n");
+    } else {
+        fprintf(stderr, "asciiscape-engine: audio: capture started\n");
+    }
     A.audio_working = 1;
     A.failure_logged = 0;
 }
@@ -927,6 +965,8 @@ static void capture_end_ex(double now, const char *reason, int have_status, int 
     A.decay_active = 1;
     A.last_decay = now;
     A.next_respawn = now + RESPAWN_SECONDS;
+    stop_sink_child();
+    A.next_sink_check = now + 2.0;
     char eline[256];
     parec_err_last_line(eline, sizeof eline);
     if (exited && WIFEXITED(status) && WEXITSTATUS(status) == 127) {
@@ -949,6 +989,124 @@ static void capture_end_ex(double now, const char *reason, int have_status, int 
 
 static void capture_end(double now, const char *reason) {
     capture_end_ex(now, reason, 0, 0);
+}
+
+// Restart parec for a new default sink without logging a failure transition.
+static void capture_restart_for_sink(double now) {
+    if (A.fd >= 0) { close(A.fd); A.fd = -1; }
+    if (A.pid > 0) {
+        int st = 0, reaped = 0;
+        kill(A.pid, SIGTERM);
+        for (int i = 0; i < 20; i++) {
+            if (waitpid(A.pid, &st, WNOHANG) == A.pid) { reaped = 1; break; }
+            struct timespec ts = {0, 5 * 1000 * 1000};
+            nanosleep(&ts, NULL);
+        }
+        if (!reaped) { kill(A.pid, SIGKILL); waitpid(A.pid, &st, 0); }
+        A.pid = 0;
+    }
+    if (A.err_fd >= 0) { close(A.err_fd); A.err_fd = -1; }
+    A.source_active = 0;
+    A.test_active = 0;
+    A.acc_len = 0;
+    A.audio_working = 0;
+    A.err_len = 0;
+    A.err_buf[0] = 0;
+    memset(A.target, 0, sizeof A.target);
+    A.decay_active = 1;
+    A.last_decay = now;
+    A.next_respawn = now;
+    A.sink_switch_pending = 1;
+    A.failure_logged = 0;
+}
+
+static void spawn_sink_query(double now) {
+    if (A.sink_pid > 0 || A.sink_broken || A.test_file[0]) return;
+    if (strcmp(A.device, "@DEFAULT_MONITOR@") != 0) return;
+    int p[2];
+    if (pipe2(p, O_CLOEXEC) != 0) { A.sink_broken = 1; return; }
+    pid_t pid = fork();
+    if (pid < 0) { close(p[0]); close(p[1]); A.sink_broken = 1; return; }
+    if (pid == 0) {
+        prctl(PR_SET_PDEATHSIG, SIGTERM);
+        int dn = open("/dev/null", O_RDONLY);
+        if (dn >= 0) { dup2(dn, STDIN_FILENO); if (dn > 2) close(dn); }
+        int de = open("/dev/null", O_WRONLY);
+        if (de >= 0) { dup2(de, STDERR_FILENO); if (de > 2) close(de); }
+        dup2(p[1], STDOUT_FILENO);
+        if (p[1] > 2) close(p[1]);
+        close(p[0]);
+        char *const argv[] = {(char *)"pactl", (char *)"get-default-sink", NULL};
+        execvp("pactl", argv);
+        _exit(127);
+    }
+    close(p[1]);
+    int fl = fcntl(p[0], F_GETFL, 0);
+    if (fl >= 0) fcntl(p[0], F_SETFL, fl | O_NONBLOCK);
+    A.sink_pid = pid;
+    A.sink_fd = p[0];
+    A.sink_out_len = 0;
+    A.sink_out[0] = 0;
+    A.sink_started = now;
+    A.next_sink_check = now + 2.0;
+}
+
+static void poll_sink_query(double now) {
+    if (A.sink_pid <= 0) return;
+    if (A.sink_fd >= 0) {
+        for (;;) {
+            char buf[64];
+            ssize_t n = read(A.sink_fd, buf, sizeof buf);
+            if (n > 0) {
+                int room = (int)sizeof A.sink_out - 1 - A.sink_out_len;
+                if (room > 0) {
+                    if (n > room) n = room;
+                    memcpy(A.sink_out + A.sink_out_len, buf, (size_t)n);
+                    A.sink_out_len += (int)n;
+                    A.sink_out[A.sink_out_len] = 0;
+                }
+                continue;
+            }
+            if (n == 0) { close(A.sink_fd); A.sink_fd = -1; break; }
+            if (errno == EINTR) continue;
+            if (errno == EAGAIN || errno == EWOULDBLOCK) break;
+            close(A.sink_fd); A.sink_fd = -1; break;
+        }
+    }
+    int status = 0, done = 0;
+    pid_t r = waitpid(A.sink_pid, &status, WNOHANG);
+    if (r == A.sink_pid) done = 1;
+    else if (now - A.sink_started > 1.5) {
+        kill(A.sink_pid, SIGKILL);
+        waitpid(A.sink_pid, &status, 0);
+        done = 1;
+    }
+    if (!done) return;
+    if (A.sink_fd >= 0) { close(A.sink_fd); A.sink_fd = -1; }
+    A.sink_pid = 0;
+    A.next_sink_check = now + 2.0;
+    if (!(WIFEXITED(status) && WEXITSTATUS(status) == 0)) {
+        if (WIFEXITED(status) && WEXITSTATUS(status) == 127) A.sink_broken = 1;
+        return;
+    }
+    char name[128];
+    int n = 0;
+    while (n < A.sink_out_len && n < (int)sizeof name - 1 && A.sink_out[n] &&
+           A.sink_out[n] != '\n' && A.sink_out[n] != '\r' && A.sink_out[n] != ' ')
+        name[n] = A.sink_out[n], n++;
+    name[n] = 0;
+    if (!name[0]) return;
+    if (!A.last_sink[0]) {
+        snprintf(A.last_sink, sizeof A.last_sink, "%s", name);
+        return;
+    }
+    if (strcmp(A.last_sink, name) != 0) {
+        fprintf(stderr, "asciiscape-engine: audio: default sink changed to %s; restarting capture\n", name);
+        snprintf(A.last_sink, sizeof A.last_sink, "%s", name);
+        if (A.source_active && A.pid > 0) {
+            capture_restart_for_sink(now);
+        }
+    }
 }
 
 void audio_set_required(int required, const char *device) {
@@ -986,6 +1144,9 @@ void audio_set_required(int required, const char *device) {
         A.audio_working = 0;
         A.next_respawn = now;
         A.decay_active = 0;
+        A.last_sink[0] = 0;
+        A.next_sink_check = now;
+        A.sink_broken = 0;
         return;
     }
     if (dev_changed) {
@@ -1043,6 +1204,7 @@ void audio_tick(double now) {
         if (!A.test_active && !A.source_active && now >= A.next_respawn) start_test_source(now);
         if (A.test_active) { feed_test_source(now); return; }
     }
+    poll_sink_query(now);
     if (A.pid > 0) {
         int st = 0;
         pid_t r = waitpid(A.pid, &st, WNOHANG);
@@ -1056,6 +1218,10 @@ void audio_tick(double now) {
     }
     if (!A.source_active && A.pid <= 0 && now >= A.next_respawn) {
         spawn_parec(now);
+    }
+    if (A.source_active && A.pid > 0 && !A.test_file[0] && !A.sink_broken &&
+        A.sink_pid == 0 && now >= A.next_sink_check && strcmp(A.device, "@DEFAULT_MONITOR@") == 0) {
+        spawn_sink_query(now);
     }
     if (A.decay_active && !A.source_active) {
         double dt = now - A.last_decay;
@@ -1112,6 +1278,10 @@ int audio_poll_timeout(double now) {
         if (stale < 0.001) stale = 0.001;
         next = stale;
     } else if (!A.source_active) next = fmax(0.0, A.next_respawn - now) + 0.001;
+    if (A.source_active && A.pid > 0 && !A.test_file[0] && !A.sink_broken) {
+        double due = A.sink_pid > 0 ? 0.05 : fmax(0.0, A.next_sink_check - now) + 0.001;
+        if (next < 0 || due < next) next = due;
+    }
     if (A.decay_active) {
         if (next < 0 || next > 0.020) next = 0.020;
     }

@@ -24,6 +24,7 @@
 #include "stack.h"
 
 #define MAX_UNIFORMS 64
+#define MAX_TEXT_FILE (8u * 1024u * 1024u)
 
 struct spec {
     struct preset preset;
@@ -43,11 +44,18 @@ static struct spec *current;
 static char *read_file(const char *path) {
     FILE *f = fopen(path, "rb");
     if (!f) return NULL;
-    fseek(f, 0, SEEK_END);
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
     long n = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    char *text = malloc(n + 1);
-    text[fread(text, 1, n, f)] = 0;
+    if (n < 0 || (unsigned long)n > MAX_TEXT_FILE) {
+        if (n > 0) fprintf(stderr, "asciiscape-engine: %s is too large\n", path);
+        fclose(f);
+        return NULL;
+    }
+    if (fseek(f, 0, SEEK_SET) != 0) { fclose(f); return NULL; }
+    char *text = malloc((size_t)n + 1);
+    if (!text) { fclose(f); return NULL; }
+    size_t got = fread(text, 1, (size_t)n, f);
+    text[got] = 0;
     fclose(f);
     return text;
 }
@@ -106,7 +114,15 @@ static void map_frames(struct spec *s, const char *path) {
     if (m == MAP_FAILED) return;
     uint32_t h[4];
     memcpy(h, m + 4, sizeof h);
-    if (memcmp(m, "APF1", 4) || !h[0] || !h[1] || !h[2] || 20 + (size_t)h[0] * h[1] * 3 * h[2] > (size_t)st.st_size) {
+    size_t need_frames = 0;
+    int frames_ok = h[0] > 0 && h[1] > 0 && h[2] > 0 && h[0] <= 16384 && h[1] <= 16384 && h[2] <= 1000000;
+    if (frames_ok) {
+        size_t per = (size_t)h[0] * (size_t)h[1] * 3u;
+        if (per > (size_t)-1 / (size_t)h[2]) frames_ok = 0;
+        else need_frames = per * (size_t)h[2];
+        if (need_frames > (size_t)st.st_size || need_frames > (size_t)st.st_size - 20) frames_ok = 0;
+    }
+    if (memcmp(m, "APF1", 4) || !frames_ok || (size_t)st.st_size < 20 || 20 + need_frames > (size_t)st.st_size) {
         fprintf(stderr,  "asciiscape-engine: %s is not an asciiscape frames file\n ", path);
         munmap((void *)m, st.st_size);
         return;

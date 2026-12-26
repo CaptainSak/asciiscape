@@ -29,6 +29,7 @@ from workspace_model import (
     CONFIG_VERSION, LAYER_DEFAULTS, PRESENTATION_DEFAULTS, ENGINE_DEFAULTS,
     snap_slider_value, slider_at_default,
     parse_print_layout, detect_audio_service_units, copy_to_clipboard,
+    service_unit_text,
     gtk_version_supported,
     BLEND_LABELS, parse_proc_start_epoch, service_binary_is_stale,
     set_layer_image,
@@ -61,6 +62,13 @@ CSS_PATH     = _resource(os.path.join(SCRIPT_DIR, "style.css"),
 
 SYSTEMD_DIR  = os.path.expanduser("~/.config/systemd/user")
 SERVICE_FILE = os.path.join(SYSTEMD_DIR, "asciiscape.service")
+
+
+def desired_service_unit():
+    after_units = ["graphical-session.target"] + [
+        u for u in detect_audio_service_units() if u != "graphical-session.target"]
+    return service_unit_text(
+        f"{ENGINE_PATH} --spec {SPEC_PATH} --lib {LIB_PATH}", after_units)
 
 def load_stylesheet():
     display = Gdk.Display.get_default()
@@ -1883,49 +1891,7 @@ class AsciiscapeApp(Gtk.Application):
         os.makedirs(SYSTEMD_DIR, exist_ok=True)
         success = False
         if active:
-            after_units = ["graphical-session.target"] + [
-                u for u in detect_audio_service_units() if u != "graphical-session.target"]
-            service_content = f"""[Unit]
-Description=Asciiscape Wallpaper Engine
-After={' '.join(after_units)}
-PartOf=graphical-session.target
-StartLimitIntervalSec=300
-StartLimitBurst=10
-
-[Service]
-ExecStart={ENGINE_PATH} --spec {SPEC_PATH} --lib {LIB_PATH}
-Restart=always
-RestartSec=0
-
-# Bound the residual driver-side growth, which scales with presented frames and only
-# appears after the process has run for a while; a restart returns it to a clean state.
-# MemoryHigh equals MemoryMax on purpose: the footprint is almost entirely anonymous, so
-# reclaiming would just thrash for an hour before the hard kill that is coming anyway.
-MemoryHigh=400M
-MemoryMax=400M
-RuntimeMaxSec=86400
-
-
-NoNewPrivileges=yes
-CapabilityBoundingSet=
-ProtectSystem=strict
-ProtectHome=read-only
-PrivateTmp=yes
-ProtectKernelTunables=yes
-ProtectKernelModules=yes
-ProtectControlGroups=yes
-ProtectClock=yes
-ProtectHostname=yes
-RestrictSUIDSGID=yes
-RestrictRealtime=yes
-RestrictNamespaces=yes
-RestrictAddressFamilies=AF_UNIX AF_NETLINK
-LockPersonality=yes
-UMask=0077
-
-[Install]
-WantedBy=default.target
-"""
+            service_content = desired_service_unit()
             try:
                 with open(SERVICE_FILE, "w") as f:
                     f.write(service_content)
@@ -1981,18 +1947,46 @@ WantedBy=default.target
             pass
         return None
 
+    def _refresh_service_unit(self):
+        """Rewrite an installed user unit that differs from the current
+        generated text (paths and audio ordering included), then daemon-reload
+        and restart the active service once. No-op when absent or unchanged."""
+        try:
+            with open(SERVICE_FILE, "r") as f:
+                current = f.read()
+        except OSError:
+            return False
+        desired = desired_service_unit()
+        if current == desired:
+            return False
+        try:
+            with open(SERVICE_FILE, "w") as f:
+                f.write(desired)
+            subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
+            active = subprocess.run(
+                ["systemctl", "--user", "is-active", "asciiscape.service"],
+                capture_output=True, text=True).stdout.strip()
+            if active == "active":
+                subprocess.run(["systemctl", "--user", "restart", "asciiscape.service"], check=True)
+        except Exception:
+            return False
+        return True
+
     def _check_stale_daemon(self):
+        refreshed = self._refresh_service_unit()
+        if refreshed and hasattr(self, "status_label"):
+            self.status_label.set_text("Service unit updated — restarted background service.")
         try:
             active = subprocess.check_output(
                 ["systemctl", "--user", "is-active", "asciiscape.service"],
                 stderr=subprocess.DEVNULL).decode().strip()
             if active != "active":
-                return False
+                return refreshed
             pid_s = subprocess.check_output(
                 ["systemctl", "--user", "show", "-p", "MainPID", "--value", "asciiscape.service"],
                 stderr=subprocess.DEVNULL).decode().strip()
             if not pid_s or pid_s == "0":
-                return False
+                return refreshed
             with open(f"/proc/{pid_s}/stat") as f:
                 stat = f.read()
             epoch = parse_proc_start_epoch(stat, self._read_btime() or 0.0, os.sysconf("SC_CLK_TCK"))
@@ -2005,7 +1999,7 @@ WantedBy=default.target
                 return True
         except Exception:
             pass
-        return False
+        return refreshed
 
     def on_start(self, btn):
         if self.config.get("autostart_enabled"):
